@@ -1,0 +1,284 @@
+[
+  {
+    "id": "pompadour",
+    "triangles": 15496,
+    "vertices": 16135,
+    "bytes": 2880452,
+    "textures": [
+      [
+        1024,
+        1024
+      ],
+      [
+        1024,
+        1024
+      ],
+      [
+        512,
+        1024
+      ],
+      [
+        512,
+        1024
+      ],
+      [
+        512,
+        1024
+      ]
+    ],
+    "alphaModes": [
+      "MASK",
+      "OPAQUE",
+      "MASK"
+    ],
+    "extensions": [
+      "KHR_materials_specular"
+    ]
+  },
+  {
+    "id": "fade",
+    "triangles": 15496,
+    "vertices": 16135,
+    "bytes": 2885996,
+    "textures": [
+      [
+        1024,
+        1024
+      ],
+      [
+        1024,
+        1024
+      ],
+      [
+        512,
+        1024
+      ],
+      [
+        512,
+        1024
+      ],
+      [
+        512,
+        1024
+      ]
+    ],
+    "alphaModes": [
+      "MASK",
+      "OPAQUE",
+      "MASK"
+    ],
+    "extensions": [
+      "KHR_materials_specular"
+    ]
+  },
+  {
+    "id": "quiff",
+    "triangles": 15496,
+    "vertices": 16135,
+    "bytes": 2877664,
+    "textures": [
+      [
+        1024,
+        1024
+      ],
+      [
+        1024,
+        1024
+      ],
+      [
+        512,
+        1024
+      ],
+      [
+        512,
+        1024
+      ],
+      [
+        512,
+        1024
+      ]
+    ],
+    "alphaModes": [
+      "MASK",
+      "OPAQUE",
+      "MASK"
+    ],
+    "extensions": [
+      "KHR_materials_specular"
+    ]
+  },
+  {
+    "id": "buzz_cut",
+    "triangles": 2816,
+    "vertices": 1495,
+    "bytes": 1987500,
+    "textures": [
+      [
+        1024,
+        1024
+      ],
+      [
+        1024,
+        1024
+      ]
+    ],
+    "alphaModes": [
+      "MASK"
+    ],
+    "extensions": [
+      "KHR_materials_specular"
+    ]
+  },
+  {
+    "id": "textured_crop",
+    "triangles": 15496,
+    "vertices": 16135,
+    "bytes": 2886100,
+    "textures": [
+      [
+        1024,
+        1024
+      ],
+      [
+        1024,
+        1024
+      ],
+      [
+        512,
+        1024
+      ],
+      [
+        512,
+        1024
+      ],
+      [
+        512,
+        1024
+      ]
+    ],
+    "alphaModes": [
+      "MASK",
+      "OPAQUE",
+      "MASK"
+    ],
+    "extensions": [
+      "KHR_materials_specular"
+    ]
+  },
+  {
+    "id": "curly_fade",
+    "triangles": 15456,
+    "vertices": 15355,
+    "bytes": 2860248,
+    "textures": [
+      [
+        1024,
+        1024
+      ],
+      [
+        1024,
+        1024
+      ],
+      [
+        512,
+        1024
+      ],
+      [
+        512,
+        1024
+      ],
+      [
+        512,
+        1024
+      ]
+    ],
+    "alphaModes": [
+      "MASK",
+      "OPAQUE",
+      "MASK"
+    ],
+    "extensions": [
+      "KHR_materials_specular"
+    ]
+  },
+  {
+    "id": "side_part",
+    "triangles": 15496,
+    "vertices": 16135,
+    "bytes": 2870784,
+    "textures": [
+      [
+        1024,
+        1024
+      ],
+      [
+        1024,
+        1024
+      ],
+      [
+        512,
+        1024
+      ],
+      [
+        512,
+        1024
+      ],
+      [
+        512,
+        1024
+      ]
+    ],
+    "alphaModes": [
+      "MASK",
+      "OPAQUE",
+      "MASK"
+    ],
+    "extensions": [
+      "KHR_materials_specular"
+    ]
+  },
+  {
+    "id": "beard_fade",
+    "triangles": 12136,
+    "vertices": 13565,
+    "bytes": 1222272,
+    "textures": [
+      [
+        512,
+        512
+      ],
+      [
+        512,
+        1024
+      ],
+      [
+        512,
+        1024
+      ],
+      [
+        512,
+        1024
+      ]
+    ],
+    "alphaModes": [
+      "MASK",
+      "MASK"
+    ],
+    "extensions": [
+      "KHR_materials_specular"
+    ]
+  },
+  {
+    "id": "head_occluder",
+    "triangles": 2976,
+    "vertices": 1615,
+    "bytes": 70984,
+    "textures": [],
+    "alphaModes": [
+      "OPAQUE"
+    ],
+    "extensions": [
+      "KHR_materials_specular"
+    ]
+  }
+]

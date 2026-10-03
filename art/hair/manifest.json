@@ -1,0 +1,99 @@
+[
+  {
+    "id": "pompadour",
+    "title": "Pompadour",
+    "triangles": 15496,
+    "bytes": 2880452,
+    "galleryCategory": "hombre",
+    "referenceIndices": [
+      24,
+      19
+    ],
+    "source": "original procedural geometry and textures"
+  },
+  {
+    "id": "fade",
+    "title": "Mid Fade",
+    "triangles": 15496,
+    "bytes": 2885996,
+    "galleryCategory": "hombre",
+    "referenceIndices": [
+      12,
+      21
+    ],
+    "source": "original procedural geometry and textures"
+  },
+  {
+    "id": "quiff",
+    "title": "Quiff",
+    "triangles": 15496,
+    "bytes": 2877664,
+    "galleryCategory": "hombre",
+    "referenceIndices": [
+      11,
+      19
+    ],
+    "source": "original procedural geometry and textures"
+  },
+  {
+    "id": "buzz_cut",
+    "title": "Buzz Cut",
+    "triangles": 2816,
+    "bytes": 1987500,
+    "galleryCategory": "hombre",
+    "referenceIndices": [
+      1,
+      15,
+      23
+    ],
+    "source": "original procedural geometry and textures"
+  },
+  {
+    "id": "textured_crop",
+    "title": "Crop texturizado",
+    "triangles": 15496,
+    "bytes": 2886100,
+    "galleryCategory": "hombre",
+    "referenceIndices": [
+      3,
+      4
+    ],
+    "source": "original procedural geometry and textures"
+  },
+  {
+    "id": "curly_fade",
+    "title": "Rizos + Fade",
+    "triangles": 15456,
+    "bytes": 2860248,
+    "galleryCategory": "hombre",
+    "referenceIndices": [
+      6,
+      10
+    ],
+    "source": "original procedural geometry and textures"
+  },
+  {
+    "id": "side_part",
+    "title": "Peinado lateral",
+    "triangles": 15496,
+    "bytes": 2870784,
+    "galleryCategory": "hombre",
+    "referenceIndices": [
+      13,
+      22
+    ],
+    "source": "original procedural geometry and textures"
+  },
+  {
+    "id": "beard_fade",
+    "title": "Barba degradada",
+    "triangles": 12136,
+    "bytes": 1222272,
+    "galleryCategory": "hombre",
+    "referenceIndices": [
+      2,
+      25
+    ],
+    "source": "original procedural geometry and textures"
+  }
+]
