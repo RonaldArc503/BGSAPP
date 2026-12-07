@@ -27,18 +27,20 @@ class RecommendationTest {
             assertTrue(HaircutPhotoCatalog.reasonFor(shape).isNotBlank())
         }
         assertTrue(HaircutPhotoCatalog.forShape(FaceMorphology.UNKNOWN).isEmpty())
-        assertEquals(26, HaircutPhotoCatalog.photos.size)
+        assertEquals(27, HaircutPhotoCatalog.photos.size)
         assertEquals(setOf(18), HaircutPhotoCatalog.photos.filter { it.recommendedFor.isEmpty() }.map { it.index }.toSet())
     }
 
     @Test fun reviewedPhotosMatchInventoryAndHaveBundledJpegFiles() {
         val project = generateSequence(File(requireNotNull(System.getProperty("user.dir")))) { it.parentFile }
             .first { File(it, "art/hair/reference-catalog.json").isFile }
-        val inventory = File(project, "art/hair/reference-catalog.json").readText()
+        val inventory = File(project, "art/hair/reference-catalog.json").readText() +
+            File(project, "art/hair/recommendation-extras.json").readText()
         HaircutPhotoCatalog.photos.forEach { photo ->
             assertTrue(inventory.contains('"' + photo.photoId + '"'))
             assertTrue(inventory.contains(photo.sourceUrl))
             assertTrue(photo.title.isNotBlank() && photo.detail.isNotBlank())
+            if (photo.index >= 27) assertTrue(photo.credit?.isNotBlank() == true)
             val file = File(project, "feature/facefilter/src/main/assets/" + photo.assetPath.substringAfter("android_asset/"))
             assertTrue("Missing photo ${photo.index}", file.length() > 1000)
             file.inputStream().use { assertEquals(255, it.read()); assertEquals(216, it.read()) }

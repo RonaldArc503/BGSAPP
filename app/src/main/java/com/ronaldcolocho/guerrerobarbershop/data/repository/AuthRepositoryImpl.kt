@@ -10,6 +10,7 @@ import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.ronaldcolocho.guerrerobarbershop.data.remote.FirebaseAuthDataSource
 import com.ronaldcolocho.guerrerobarbershop.domain.model.User
 import com.ronaldcolocho.guerrerobarbershop.domain.repository.AuthRepository
+import kotlinx.coroutines.CancellationException
 import javax.inject.Inject
 
 class AuthRepositoryImpl @Inject constructor(
@@ -34,7 +35,39 @@ class AuthRepositoryImpl @Inject constructor(
         }
     }
 
-    override fun getCurrentUser(): User? {
+    override suspend fun loginWithGoogle(idToken: String): Result<User> = googleAuth {
+        dataSource.signInWithGoogle(idToken)
+    }
+
+    override suspend fun linkGoogle(uid: String, idToken: String): Result<Unit> = googleAuth {
+        dataSource.linkGoogle(uid, idToken)
+    }
+
+    private suspend fun <T> googleAuth(action: suspend () -> T): Result<T> = try {
+        Result.success(action())
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (collision: FirebaseAuthUserCollisionException) {
+        val message = if (collision.errorCode == "ERROR_CREDENTIAL_ALREADY_IN_USE") {
+            "Esta cuenta de Google ya está vinculada a otra cuenta de Guerrero."
+        } else {
+            "Entra con tu método habitual y elige Vincular Google en Seguridad y privacidad."
+        }
+        Result.failure(IllegalStateException(message))
+    } catch (error: FirebaseAuthException) {
+        val message = when (error.errorCode) {
+            "ERROR_PROVIDER_ALREADY_LINKED" -> "Tu cuenta ya tiene Google vinculado."
+            "ERROR_USER_DISABLED" -> "Esta cuenta fue desactivada. Contacta a la barbería."
+            else -> "No pudimos completar el acceso con Google. Intenta nuevamente."
+        }
+        Result.failure(IllegalStateException(message))
+    } catch (error: IllegalStateException) {
+        Result.failure(error)
+    } catch (error: Exception) {
+        Result.failure(mapFirebaseException(error))
+    }
+
+    override suspend fun getCurrentUser(): User? {
         return dataSource.getCurrentUser()
     }
 

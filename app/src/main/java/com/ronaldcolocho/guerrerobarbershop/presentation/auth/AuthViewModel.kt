@@ -3,6 +3,7 @@ package com.ronaldcolocho.guerrerobarbershop.presentation.auth
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ronaldcolocho.guerrerobarbershop.domain.model.User
+import com.ronaldcolocho.guerrerobarbershop.domain.repository.AuthRepository
 import com.ronaldcolocho.guerrerobarbershop.domain.usecase.GetCurrentUserUseCase
 import com.ronaldcolocho.guerrerobarbershop.domain.usecase.LoginUseCase
 import com.ronaldcolocho.guerrerobarbershop.domain.usecase.LogoutUseCase
@@ -27,7 +28,8 @@ class AuthViewModel @Inject constructor(
     private val loginUseCase: LoginUseCase,
     private val registerUseCase: RegisterUseCase,
     private val getCurrentUserUseCase: GetCurrentUserUseCase,
-    private val logoutUseCase: LogoutUseCase
+    private val logoutUseCase: LogoutUseCase,
+    private val authRepository: AuthRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AuthUiState())
@@ -38,14 +40,16 @@ class AuthViewModel @Inject constructor(
     }
 
     fun checkSession() {
-        val currentUser = getCurrentUserUseCase()
-        if (currentUser != null) {
-            _uiState.update {
-                it.copy(
-                    isAuthenticated = true,
-                    user = currentUser,
-                    errorMessage = null
-                )
+        viewModelScope.launch {
+            val currentUser = getCurrentUserUseCase()
+            if (currentUser != null) {
+                _uiState.update {
+                    it.copy(
+                        isAuthenticated = true,
+                        user = currentUser,
+                        errorMessage = null
+                    )
+                }
             }
         }
     }
@@ -108,7 +112,28 @@ class AuthViewModel @Inject constructor(
         }
     }
 
-    fun logout() {
+    fun loginWithGoogle(idToken: String) {
+        if (_uiState.value.isLoading) return
+        _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+        viewModelScope.launch {
+            authRepository.loginWithGoogle(idToken).fold(
+                onSuccess = { user -> _uiState.value = AuthUiState(isAuthenticated = true, user = user) },
+                onFailure = { error ->
+                    _uiState.update { it.copy(isLoading = false, errorMessage = error.message) }
+                }
+            )
+        }
+    }
+
+    suspend fun linkGoogle(uid: String, idToken: String) = authRepository.linkGoogle(uid, idToken)
+
+    fun showError(message: String) {
+        _uiState.update { it.copy(errorMessage = message) }
+    }
+
+    fun logout(onComplete: () -> Unit = {}) {
+        if (_uiState.value.isLoading) return
+        _uiState.update { it.copy(isLoading = true) }
         viewModelScope.launch {
             logoutUseCase()
             _uiState.update {
@@ -119,6 +144,7 @@ class AuthViewModel @Inject constructor(
                     errorMessage = null
                 )
             }
+            onComplete()
         }
     }
 

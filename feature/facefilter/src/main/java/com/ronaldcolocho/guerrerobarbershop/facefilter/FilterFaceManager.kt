@@ -41,6 +41,7 @@ class FilterFaceManager(private val appContext: Context) : AutoCloseable {
     private var landmarker: FaceLandmarker? = null
     @Volatile private var pending: MPImage? = null
     @Volatile private var pendingBitmap: Bitmap? = null
+    @Volatile var capturedFaceBitmap: Bitmap? = null
     private var lastTimestamp = 0L
     private var firstUsableFrameAt = -1L
     private var previousFrame: HeadTrackingFrame? = null
@@ -54,9 +55,9 @@ class FilterFaceManager(private val appContext: Context) : AutoCloseable {
             try {
                 createTracker()
                 main.execute { if (!closed.get()) bindCamera(owner,previewView) }
-            } catch (error: Exception) {
+            } catch (error: Throwable) {
                 Log.e(TAG,"tracker_init_failed",error)
-                update { it.copy(message="No se pudo iniciar la cámara. Pulsa Reintentar.") }
+                update { it.copy(message="No se pudo iniciar el análisis facial. Pulsa Reintentar.") }
             }
         }
     }
@@ -72,6 +73,7 @@ class FilterFaceManager(private val appContext: Context) : AutoCloseable {
         if (value != null && value != FaceMorphology.UNKNOWN) main.execute { stopCamera() }
     }
 
+
     private fun createTracker() {
         landmarker=FaceLandmarker.createFromOptions(appContext,
             FaceLandmarker.FaceLandmarkerOptions.builder()
@@ -79,6 +81,7 @@ class FilterFaceManager(private val appContext: Context) : AutoCloseable {
                 .setRunningMode(RunningMode.LIVE_STREAM).setNumFaces(2)
                 .setMinFaceDetectionConfidence(.55f).setMinFacePresenceConfidence(.55f)
                 .setMinTrackingConfidence(.55f).setOutputFacialTransformationMatrixes(true)
+                .setOutputFaceBlendshapes(true)
                 .setResultListener { result,input ->
                     try {
                         if (!closed.get() && !mutableState.value.completed && !mutableState.value.awaitingChoice) {
@@ -94,8 +97,13 @@ class FilterFaceManager(private val appContext: Context) : AutoCloseable {
                                 val frame=HeadTrackingFrame(points,pose,result.timestampMs(),input.width.toFloat()/input.height)
                                 pendingBitmap?.let { brightness = sampleBrightness(it, points) }
                                 val height=abs(points[152].y-points[10].y)
+                                val expressions = result.faceBlendshapes().orElse(emptyList()).firstOrNull()
+                                val expression = expressions?.filter { it.categoryName() in EXPRESSION_NAMES }
+                                    ?.maxOfOrNull { it.score() }
                                 val guidance=when {
                                     !FilterGeometry.isFrontal(pose) -> "Mira de frente y mantén la cabeza recta"
+                                    expression == null -> "Analizando la expresión del rostro..."
+                                    expression > .35f -> "Relaja el rostro y cierra suavemente la boca"
                                     height < .25f -> "Acércate un poco a la cámara"
                                     height > .85f -> "Aléjate un poco de la cámara"
                                     FACE_BOUNDS_POINTS.any { points[it].x !in .02f.. .98f || points[it].y !in .02f.. .98f } -> "Coloca tu rostro dentro del marco"
@@ -118,7 +126,14 @@ class FilterFaceManager(private val appContext: Context) : AutoCloseable {
                                         val stable = measurementsWindow.observe(frame.timestampMs, measured)
                                         val classified = stable?.let(morphology::classify)
                                         logMeasurements(frame, measured, classified)
-                                        if (classified != null && classified.shape != FaceMorphology.UNKNOWN) {
+                                        if (classified != null && classified.shape != FaceMorphology.UNKNOWN &&
+                                            measurementsWindow.supports(classified.shape) { morphology.classify(it).shape }) {
+                                            runCatching {
+                                                pendingBitmap?.let { bmp ->
+                                                    capturedFaceBitmap?.recycle()
+                                                    capturedFaceBitmap = bmp.copy(Bitmap.Config.ARGB_8888, false)
+                                                }
+                                            }
                                             update { if (it.completed) it else it.copy(tracking=null,
                                                 suggestion=LiveMorphologyEstimator.suggestion(classified.shape),
                                                 completedMorphology=classified.shape, progress=1f,
@@ -138,6 +153,8 @@ class FilterFaceManager(private val appContext: Context) : AutoCloseable {
                                 }
                             }
                         }
+                    } catch (t: Throwable) {
+                        Log.e(TAG, "listener_frame_failed", t)
                     } finally { finishImage() }
                 }
                 .setErrorListener { error ->
@@ -154,7 +171,11 @@ class FilterFaceManager(private val appContext: Context) : AutoCloseable {
             if (closed.get()) return@addListener
             runCatching {
                 val cameraProvider=future.get();provider=cameraProvider
-                val rotation=previewView.display.rotation
+                if (!cameraProvider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)) {
+                    update { FilterFaceUiState(message="La cámara frontal no está disponible en este dispositivo.") }
+                    return@runCatching
+                }
+                val rotation=previewView.display?.rotation ?: android.view.Surface.ROTATION_0
                 val cameraPreview=Preview.Builder().setTargetRotation(rotation).build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
                 val cameraAnalysis=ImageAnalysis.Builder().setTargetRotation(rotation)
                     .setResolutionSelector(ResolutionSelector.Builder().setResolutionStrategy(
@@ -163,8 +184,11 @@ class FilterFaceManager(private val appContext: Context) : AutoCloseable {
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
                 cameraAnalysis.setAnalyzer(worker,::analyze)
                 preview=cameraPreview;analysis=cameraAnalysis
-                val group=UseCaseGroup.Builder().setViewPort(requireNotNull(previewView.viewPort))
-                    .addUseCase(cameraPreview).addUseCase(cameraAnalysis).build()
+                val groupBuilder=UseCaseGroup.Builder()
+                    .addUseCase(cameraPreview).addUseCase(cameraAnalysis)
+                previewView.viewPort?.let { vp -> groupBuilder.setViewPort(vp) }
+                val group=groupBuilder.build()
+                cameraProvider.unbindAll()
                 cameraProvider.bindToLifecycle(owner,CameraSelector.DEFAULT_FRONT_CAMERA,group)
                 update { it.copy(message=null) }
             }.onFailure { error ->
@@ -191,7 +215,7 @@ class FilterFaceManager(private val appContext: Context) : AutoCloseable {
             val image=BitmapImageBuilder(upright).build();pending=image
             val timestamp=maxOf(SystemClock.elapsedRealtime(),lastTimestamp+1);lastTimestamp=timestamp
             requireNotNull(landmarker).detectAsync(image,timestamp)
-        } catch (error: Exception) {
+        } catch (error: Throwable) {
             Log.e(TAG,"frame_failed",error)
             resetMeasurements()
             update { FilterFaceUiState(message="No pudimos analizar el rostro. Pulsa Reintentar.", phase=ScanPhase.ERROR) }
@@ -240,6 +264,8 @@ class FilterFaceManager(private val appContext: Context) : AutoCloseable {
         if (appContext.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0 ||
             frame.timestampMs - lastLogAt < 500L) return
         lastLogAt = frame.timestampMs
+        Log.d(TAG, "stable samples=" + measurementsWindow.sampleCount + " progress=" + measurementsWindow.progress +
+            " aspect=" + frame.imageAspect + " yaw=" + frame.pose.yawDegrees + " pitch=" + frame.pose.pitchDegrees)
         Log.d(TAG, "measure length=${m.length} forehead=${m.forehead} temples=${m.temples} " +
             "cheeks=${m.cheeks} jaw=${m.jaw} chin=${m.chin} jawAngle=${m.jawAngle} " +
             "lengthRatio=${m.lengthRatio} foreheadRatio=${m.foreheadRatio} templeRatio=${m.templeRatio} " +
@@ -247,23 +273,33 @@ class FilterFaceManager(private val appContext: Context) : AutoCloseable {
             "result=${result?.shape ?: FaceMorphology.UNKNOWN} confidence=${result?.confidence ?: 0f}")
     }
     private fun sampleBrightness(bitmap: Bitmap, points: List<TrackedLandmark>): Float {
-        val leftCheek = points[234].x; val rightCheek = points[454].x
-        val forehead = points[10].y; val chin = points[152].y
+        if (bitmap.isRecycled) return 128f
+        val leftCheek = points.getOrNull(234)?.x ?: return 128f
+        val rightCheek = points.getOrNull(454)?.x ?: return 128f
+        val forehead = points.getOrNull(10)?.y ?: return 128f
+        val chin = points.getOrNull(152)?.y ?: return 128f
         if (!leftCheek.isFinite() || !rightCheek.isFinite() ||
             !forehead.isFinite() || !chin.isFinite()) return 128f
-        val left = (minOf(leftCheek, rightCheek).coerceIn(0f, 1f) * bitmap.width).toInt()
-        val right = (maxOf(leftCheek, rightCheek).coerceIn(0f, 1f) * bitmap.width).toInt()
-        val top = (minOf(forehead, chin).coerceIn(0f, 1f) * bitmap.height).toInt()
-        val bottom = (maxOf(forehead, chin).coerceIn(0f, 1f) * bitmap.height).toInt()
+        val maxW = (bitmap.width - 1).coerceAtLeast(0)
+        val maxH = (bitmap.height - 1).coerceAtLeast(0)
+        val left = (minOf(leftCheek, rightCheek).coerceIn(0f, 1f) * maxW).toInt()
+        val right = (maxOf(leftCheek, rightCheek).coerceIn(0f, 1f) * maxW).toInt()
+        val top = (minOf(forehead, chin).coerceIn(0f, 1f) * maxH).toInt()
+        val bottom = (maxOf(forehead, chin).coerceIn(0f, 1f) * maxH).toInt()
         if (right - left < 12 || bottom - top < 12) return 128f
         var sum = 0L; var count = 0
         val stepX = ((right - left) / 10).coerceAtLeast(1)
         val stepY = ((bottom - top) / 10).coerceAtLeast(1)
-        for (y in top + stepY until bottom - stepY step stepY) for (x in left + stepX until right - stepX step stepX) {
-            val color = bitmap.getPixel(x, y)
-            sum += (android.graphics.Color.red(color) * 299 + android.graphics.Color.green(color) * 587 +
-                android.graphics.Color.blue(color) * 114) / 1000
-            count++
+        runCatching {
+            for (y in top + stepY until bottom - stepY step stepY) {
+                if (bitmap.isRecycled) return 128f
+                for (x in left + stepX until right - stepX step stepX) {
+                    val color = bitmap.getPixel(x, y)
+                    sum += (android.graphics.Color.red(color) * 299 + android.graphics.Color.green(color) * 587 +
+                        android.graphics.Color.blue(color) * 114) / 1000
+                    count++
+                }
+            }
         }
         return if (count == 0) 128f else sum.toFloat() / count
     }
@@ -277,10 +313,13 @@ class FilterFaceManager(private val appContext: Context) : AutoCloseable {
     override fun close() {
         if (!closed.compareAndSet(false,true)) return
         stopCamera()
+        capturedFaceBitmap?.recycle()
+        capturedFaceBitmap = null
         worker.shutdown()
     }
     companion object {
         private const val TAG="GuerreroRecommendations"
+        private val EXPRESSION_NAMES = setOf("jawOpen", "mouthSmileLeft", "mouthSmileRight", "mouthPucker")
         private val FACE_BOUNDS_POINTS = intArrayOf(10,152,234,454,127,356,172,397,33,263)
     }
 }

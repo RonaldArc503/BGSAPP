@@ -1,45 +1,34 @@
 package com.ronaldcolocho.guerrerobarbershop.presentation.profile
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
-import androidx.compose.material.icons.automirrored.filled.ExitToApp
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.automirrored.filled.HelpOutline
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,253 +36,159 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.GoogleAuthProvider
+import com.ronaldcolocho.guerrerobarbershop.domain.model.GalleryPhoto
+import com.ronaldcolocho.guerrerobarbershop.domain.model.User
+import com.ronaldcolocho.guerrerobarbershop.domain.model.canManageGalleryPhotos
 import com.ronaldcolocho.guerrerobarbershop.presentation.auth.AuthViewModel
+import com.ronaldcolocho.guerrerobarbershop.presentation.common.BarberScreenTitle
+import com.ronaldcolocho.guerrerobarbershop.presentation.common.BarberSectionLabel
 import com.ronaldcolocho.guerrerobarbershop.presentation.gallery.GalleryImageViewer
 import com.ronaldcolocho.guerrerobarbershop.presentation.gallery.GalleryPhotoCard
-import com.ronaldcolocho.guerrerobarbershop.domain.model.GalleryPhoto
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
-    onLogoutClick: () -> Unit,
-    modifier: Modifier = Modifier,
+    onNavigateToSettings: () -> Unit,
+    onNavigateToHaircuts: () -> Unit,
+    onNavigateToClientRecords: () -> Unit,
+    onNavigateToGalleryUpload: () -> Unit,
+    onNavigateToGalleryDelete: () -> Unit,
+    onNavigateToGalleryChangeCategory: () -> Unit,
+    onNavigateToGallery: () -> Unit,
     viewModel: AuthViewModel = hiltViewModel(),
     favoriteCutsViewModel: FavoriteCutsViewModel = hiltViewModel()
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val favoriteCutsState by favoriteCutsViewModel.uiState.collectAsStateWithLifecycle()
-    val currentUser = uiState.user
+    val auth by viewModel.uiState.collectAsStateWithLifecycle()
+    val favorites by favoriteCutsViewModel.uiState.collectAsStateWithLifecycle()
+    val firebaseAuth = remember { FirebaseAuth.getInstance() }
+    val uid = auth.user?.uid
+    var googlePhotoUrl by remember(uid) { mutableStateOf<String?>(null) }
+    LifecycleResumeEffect(uid) {
+        googlePhotoUrl = firebaseAuth.currentUser?.takeIf { it.uid == uid }?.googleProfilePhotoUrl()
+        onPauseOrDispose {}
+    }
+
+    ProfileContent(
+        user = auth.user,
+        googlePhotoUrl = googlePhotoUrl,
+        favorites = favorites,
+        onNavigateToSettings = onNavigateToSettings,
+        onNavigateToHaircuts = onNavigateToHaircuts,
+        onNavigateToClientRecords = onNavigateToClientRecords,
+        onNavigateToGalleryUpload = onNavigateToGalleryUpload,
+        onNavigateToGalleryDelete = onNavigateToGalleryDelete,
+        onNavigateToGalleryChangeCategory = onNavigateToGalleryChangeCategory,
+        onNavigateToGallery = onNavigateToGallery,
+        onRemoveFavorite = favoriteCutsViewModel::removeFavorite,
+        onRetryFavorites = favoriteCutsViewModel::refresh
+    )
+}
+
+@Composable
+internal fun ProfileContent(
+    user: User?,
+    googlePhotoUrl: String?,
+    favorites: FavoriteCutsUiState,
+    onNavigateToSettings: () -> Unit,
+    onNavigateToHaircuts: () -> Unit,
+    onNavigateToClientRecords: () -> Unit,
+    onNavigateToGalleryUpload: () -> Unit,
+    onNavigateToGalleryDelete: () -> Unit,
+    onNavigateToGalleryChangeCategory: () -> Unit,
+    onNavigateToGallery: () -> Unit,
+    onRemoveFavorite: (GalleryPhoto) -> Unit,
+    onRetryFavorites: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val isStaff = user?.role.equals("barber", ignoreCase = true) || user?.role.equals("admin", ignoreCase = true)
     var selectedFavorite by remember { mutableStateOf<GalleryPhoto?>(null) }
-
-    Scaffold(
-        topBar = {
-            Surface(modifier = Modifier.fillMaxWidth().height(64.dp), color = MaterialTheme.colorScheme.surface) {
-                Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Mi Perfil", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                }
-            }
-        },
-        modifier = modifier.fillMaxSize(),
-        contentWindowInsets = WindowInsets(0, 0, 0, 0)
-    ) { innerPadding ->
+    Surface(Modifier.fillMaxSize(), color = colors.background) {
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 32.dp)
         ) {
-            // User Header Card
             item {
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant
-                    ),
-                    modifier = Modifier.fillMaxWidth()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    BarberScreenTitle("Mi Perfil", Modifier.weight(1f))
+                    IconButton(onClick = onNavigateToSettings) {
+                        Icon(Icons.Outlined.Settings, contentDescription = "Configuración")
+                    }
+                }
+                ProfileIdentity(user, googlePhotoUrl, Modifier.padding(top = 22.dp))
+            }
+
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 36.dp, bottom = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(20.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
-                            modifier = Modifier.size(64.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Person,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .padding(14.dp)
-                                    .size(36.dp)
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(16.dp))
-
-                        Column {
-                            Text(
-                                text = currentUser?.name?.takeIf { it.isNotBlank() } ?: "Usuario",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = currentUser?.email?.takeIf { it.isNotBlank() } ?: "Sin correo electrónico",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = if (currentUser?.role == "client") "Cliente de Guerrero Barber Shop" else "Rol: ${currentUser?.role ?: "Cliente"}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                }
-            }
-
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "Cortes favoritos",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Tus estilos guardados desde la galería",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            item {
-                when {
-                    favoriteCutsState.isLoading -> Box(
-                        modifier = Modifier.fillMaxWidth().height(136.dp),
-                        contentAlignment = Alignment.Center
-                    ) { CircularProgressIndicator() }
-
-                    favoriteCutsState.error -> Card(
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("No pudimos cargar tus favoritos.")
-                            OutlinedButton(onClick = favoriteCutsViewModel::refresh) { Text("Reintentar") }
-                        }
-                    }
-
-                    favoriteCutsState.photos.isEmpty() -> Card(
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
+                    BarberSectionLabel("Estilos guardados", Modifier.weight(1f))
+                    if (!favorites.isLoading && !favorites.error) {
+                        val count = favorites.photos.size
                         Text(
-                            text = "Aún no has guardado cortes. Toca el corazón de una imagen en la Galería.",
-                            modifier = Modifier.padding(16.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            if (count == 1) "1 guardado" else "$count guardados",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant
                         )
                     }
-
-                    else -> LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(favoriteCutsState.photos, key = { it.favoriteKey }) { photo ->
-                            GalleryPhotoCard(
-                                photo = photo,
-                                isFavorite = true,
-                                onOpen = { selectedFavorite = photo },
-                                onSetFavorite = { favorite ->
-                                    if (!favorite) favoriteCutsViewModel.removeFavorite(photo)
-                                },
-                                modifier = Modifier.width(176.dp).height(224.dp)
-                            )
+                }
+                when {
+                    favorites.isLoading -> Box(
+                        Modifier.fillMaxWidth().heightIn(min = 104.dp), contentAlignment = Alignment.Center
+                    ) { CircularProgressIndicator() }
+                    favorites.error -> Column {
+                        Text("No pudimos cargar tus estilos guardados.", color = colors.onSurfaceVariant)
+                        TextButton(onClick = onRetryFavorites) { Text("Reintentar") }
+                    }
+                    else -> BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val tileSize = (maxWidth - 28.dp) / 3
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            items(favorites.photos, key = { it.favoriteKey }) { photo ->
+                                GalleryPhotoCard(
+                                    photo = photo,
+                                    isFavorite = true,
+                                    onOpen = { selectedFavorite = photo },
+                                    onSetFavorite = { if (!it) onRemoveFavorite(photo) },
+                                    modifier = Modifier.size(tileSize),
+                                    showFavoriteBorder = false
+                                )
+                            }
+                            item { AddStyleTile(onNavigateToGallery, Modifier.size(tileSize)) }
                         }
                     }
                 }
             }
 
-            // Account Options Section
-            item {
-                Text(
-                    text = "Ajustes de la Cuenta",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            item {
-                Card(
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column {
-                        ProfileOptionItem(
-                            icon = Icons.Default.History,
-                            title = "Historial de Cortes y Servicios"
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f))
-                        ProfileOptionItem(
-                            icon = Icons.Default.Notifications,
-                            title = "Recordatorios y Notificaciones"
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f))
-                        ProfileOptionItem(
-                            icon = Icons.Default.Security,
-                            title = "Seguridad y Privacidad"
-                        )
+            if (user != null) {
+                item {
+                    BarberSectionLabel("Actividad", Modifier.padding(top = 36.dp, bottom = 12.dp))
+                    HorizontalDivider()
+                    ProfileActivityRow(
+                        title = if (isStaff) "Expedientes" else "Mis cortes",
+                        subtitle = if (isStaff) "Historial de cortes de clientes" else "Historial de tus visitas",
+                        onClick = if (isStaff) onNavigateToClientRecords else onNavigateToHaircuts
+                    )
+                    if (user.canManageGalleryPhotos()) {
+                        ProfileActivityRow("Subir cortes", "Publica fotos en la galería", onNavigateToGalleryUpload)
+                        ProfileActivityRow("Eliminar cortes", "Borra fotos publicadas en la galería", onNavigateToGalleryDelete)
+                        ProfileActivityRow("Cambiar categoría", "Mueve fotos a otra categoría", onNavigateToGalleryChangeCategory)
                     }
-                }
-            }
-
-            // App Settings Section
-            item {
-                Text(
-                    text = "General",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            item {
-                Card(
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column {
-                        ProfileOptionItem(
-                            icon = Icons.Default.DarkMode,
-                            title = "Tema y Apariencia"
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f))
-                        ProfileOptionItem(
-                            icon = Icons.AutoMirrored.Filled.HelpOutline,
-                            title = "Ayuda y Preguntas Frecuentes"
-                        )
-                    }
-                }
-            }
-
-            // Logout Button
-            item {
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = {
-                        viewModel.logout()
-                        onLogoutClick()
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error
-                    )
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ExitToApp,
-                        contentDescription = null
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Cerrar Sesión",
-                        fontWeight = FontWeight.SemiBold
-                    )
                 }
             }
         }
@@ -301,11 +196,12 @@ fun ProfileScreen(
 
     selectedFavorite?.let { photo ->
         GalleryImageViewer(
-            photo = photo,
-            isFavorite = true,
-            onSetFavorite = { favorite ->
+            initialPhoto = photo,
+            photos = favorites.photos,
+            isFavorite = { true },
+            onSetFavorite = { currentPhoto, favorite ->
                 if (!favorite) {
-                    favoriteCutsViewModel.removeFavorite(photo)
+                    onRemoveFavorite(currentPhoto)
                     selectedFavorite = null
                 }
             },
@@ -315,36 +211,79 @@ fun ProfileScreen(
 }
 
 @Composable
-private fun ProfileOptionItem(
-    icon: ImageVector,
-    title: String,
-    onClick: () -> Unit = {}
-) {
+private fun ProfileActivityRow(title: String, subtitle: String, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 66.dp).padding(vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(22.dp)
-        )
-        Spacer(modifier = Modifier.width(14.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.weight(1f)
-        )
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-            modifier = Modifier.size(14.dp)
-        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleLarge)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
+        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, Modifier.size(16.dp), tint = colors.primary)
+    }
+    HorizontalDivider()
+}
+
+@Composable
+private fun ProfileIdentity(user: User?, googlePhotoUrl: String?, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val name = user?.name?.trim()?.takeIf { it.isNotEmpty() } ?: "Usuario"
+    val initial = name.take(1).uppercase()
+    var photoLoaded by remember(googlePhotoUrl) { mutableStateOf(false) }
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Box(Modifier.size(66.dp).border(1.dp, colors.primary, CircleShape), contentAlignment = Alignment.Center) {
+            if (!photoLoaded) Text(initial, style = MaterialTheme.typography.headlineMedium, color = colors.primary)
+            if (googlePhotoUrl != null) {
+                AsyncImage(
+                    model = googlePhotoUrl,
+                    contentDescription = if (photoLoaded) "Foto de perfil de Google" else null,
+                    modifier = Modifier.matchParentSize().clip(CircleShape),
+                    contentScale = ContentScale.Crop,
+                    onSuccess = { photoLoaded = true },
+                    onError = { photoLoaded = false }
+                )
+            }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(name, style = MaterialTheme.typography.headlineSmall)
+            user?.email?.takeIf { it.isNotBlank() }?.let { email ->
+                Text(email, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+internal fun FirebaseUser.googleProfilePhotoUrl(): String? = providerData
+    .firstOrNull { it.providerId == GoogleAuthProvider.PROVIDER_ID }
+    ?.photoUrl?.takeIf { it.scheme == "https" }?.toString()
+
+@Composable
+private fun AddStyleTile(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        modifier.clickable(onClickLabel = "Buscar estilos en Galería", role = Role.Button, onClick = onClick)
+            .drawWithCache {
+                val line = 1.dp.toPx()
+                val dash = 3.dp.toPx()
+                val style = Stroke(line, pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash)))
+                onDrawBehind {
+                    drawRect(
+                        color = colors.onSurfaceVariant.copy(alpha = 0.65f),
+                        topLeft = Offset(line / 2f, line / 2f),
+                        size = Size(size.width - line, size.height - line),
+                        style = style
+                    )
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(Icons.Outlined.Add, contentDescription = null, tint = colors.primary)
+            Text("Agregar", style = MaterialTheme.typography.labelMedium, color = colors.primary)
+        }
     }
 }

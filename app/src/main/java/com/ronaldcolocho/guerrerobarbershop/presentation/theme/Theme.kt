@@ -1,65 +1,67 @@
 package com.ronaldcolocho.guerrerobarbershop.presentation.theme
 
-import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 
 private val DarkColorScheme = darkColorScheme(
     primary = BronzeAccent,
     onPrimary = DeepPetrol,
-    primaryContainer = BronzeDeep,
+    primaryContainer = SteelPetrol,
     onPrimaryContainer = PureWhite,
-    secondary = BronzeLight,
+    inversePrimary = SteelPetrol,
+    secondary = BronzeAccent,
     onSecondary = DeepPetrol,
+    secondaryContainer = SteelPetrol,
+    onSecondaryContainer = PureWhite,
+    tertiary = BronzeAccent,
+    onTertiary = DeepPetrol,
+    tertiaryContainer = SteelPetrol,
+    onTertiaryContainer = PureWhite,
     background = DeepPetrol,
-    onBackground = TextPrimaryDark,
+    onBackground = PureWhite,
     surface = MidnightGraphite,
-    onSurface = TextPrimaryDark,
-    surfaceVariant = PetrolSlate,
+    onSurface = PureWhite,
+    surfaceVariant = MidnightGraphite,
     onSurfaceVariant = TextSecondaryDark,
+    surfaceTint = BronzeAccent,
+    surfaceDim = DeepPetrol,
+    surfaceBright = SteelPetrol,
+    surfaceContainerLowest = DeepPetrol,
+    surfaceContainerLow = MidnightGraphite,
+    surfaceContainer = MidnightGraphite,
+    surfaceContainerHigh = BarberDivider,
+    surfaceContainerHighest = SteelPetrol,
+    inverseSurface = PureWhite,
+    inverseOnSurface = DeepPetrol,
     outline = SteelPetrol,
-    outlineVariant = SteelPetrol.copy(alpha = 0.62f)
+    outlineVariant = BarberDivider
 )
 
-private val LightColorScheme = lightColorScheme(
-    primary = BronzeDeep,
-    onPrimary = PureWhite,
-    primaryContainer = BronzeLight,
-    onPrimaryContainer = DeepPetrol,
-    secondary = SteelPetrol,
-    onSecondary = PureWhite,
-    background = OffWhite,
-    onBackground = TextPrimaryLight,
-    surface = PureWhite,
-    onSurface = TextPrimaryLight,
-    surfaceVariant = OffWhite,
-    onSurfaceVariant = TextSecondaryLight
+private val HighContrastColorScheme = DarkColorScheme.copy(
+    onSurfaceVariant = Color(0xFFC4CDD5),
+    outline = Color(0xFF697984),
+    outlineVariant = Color(0xFF475561)
+)
+
+private val BarberShapes = Shapes(
+    extraSmall = RoundedCornerShape(0.dp),
+    small = RoundedCornerShape(4.dp),
+    medium = RoundedCornerShape(4.dp),
+    large = RoundedCornerShape(4.dp),
+    extraLarge = RoundedCornerShape(4.dp)
 )
 
 @Composable
-fun GuerreroBarberShopTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = false,
-    content: @Composable () -> Unit
-) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
-    }
-
+fun GuerreroBarberShopTheme(highContrast: Boolean = false, content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = colorScheme,
+        colorScheme = if (highContrast) HighContrastColorScheme else DarkColorScheme,
         typography = Typography,
+        shapes = BarberShapes,
         content = content
     )
 }

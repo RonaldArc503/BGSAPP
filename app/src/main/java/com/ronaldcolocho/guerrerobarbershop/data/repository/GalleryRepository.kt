@@ -1,82 +1,145 @@
 package com.ronaldcolocho.guerrerobarbershop.data.repository
 
+import android.content.Context
 import com.ronaldcolocho.guerrerobarbershop.domain.model.GalleryPhoto
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
-import org.json.JSONObject
+import com.ronaldcolocho.guerrerobarbershop.domain.model.PUBLISHED_GALLERY_PHOTO_PREFIX
+import com.ronaldcolocho.guerrerobarbershop.domain.model.publishableGalleryCategories
+import com.ronaldcolocho.guerrerobarbershop.facefilter.ai.RenderGateway
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import org.json.JSONObject
 
-/**
- * Keeps the small gallery catalog in memory briefly. Image bytes are deliberately not cached here:
- * Coil owns image memory and disk caching, which prevents duplicate caches.
- */
+/** Keeps both metadata sources cached while Coil manages the image bytes. */
 @Singleton
-class GalleryRepository @Inject constructor() {
-    private val cacheMutex = Mutex()
-    private var cachedPhotos: List<GalleryPhoto>? = null
-    private var cachedAtMillis = 0L
+class GalleryRepository @Inject constructor(@ApplicationContext context: Context) {
+    private val legacy = GalleryCatalogCache(File(context.cacheDir, "gallery-catalog-v1.json"), ::fetchLegacyPhotos)
+    private val published = GalleryCatalogCache(File(context.cacheDir, "gallery-published-v1.json"), ::fetchNewPhotos)
+    val photos = combine(legacy.photos, published.photos, ::combinePhotos)
+        .stateIn(CoroutineScope(SupervisorJob() + Dispatchers.Default), SharingStarted.Eagerly, null)
 
-    suspend fun getPhotos(forceRefresh: Boolean = false): List<GalleryPhoto> = withContext(Dispatchers.IO) {
-        cacheMutex.withLock {
-            val now = System.currentTimeMillis()
-            cachedPhotos?.takeIf { !forceRefresh && now - cachedAtMillis < CATALOG_CACHE_TTL_MS }?.let {
-                return@withLock it
-            }
+    suspend fun getPhotos(forceRefresh: Boolean = false): List<GalleryPhoto> = coroutineScope {
+        val older = async { runCatching { legacy.getPhotos(forceRefresh) } }
+        val newer = async { runCatching { published.getPhotos(forceRefresh) } }
+        val olderResult = older.await()
+        val newerResult = newer.await()
+        if (olderResult.isFailure && newerResult.isFailure) olderResult.getOrThrow()
+        combinePhotos(legacy.photos.value, published.photos.value).orEmpty()
+    }
 
-            fetchPhotos().also {
-                cachedPhotos = it
-                cachedAtMillis = now
+    suspend fun checkForPublishedPhotos() {
+        if (legacy.photos.value == null) getPhotos()
+        else published.getPhotos(forceRefresh = false)
+    }
+
+    suspend fun refreshPublishedPhotos(): List<GalleryPhoto> = published.getPhotos(forceRefresh = true)
+
+    suspend fun deletePublishedPhoto(id: String, uid: String) {
+        val catalogId = publishedPhotoId(id)
+        val reply = RenderGateway.post("api/admin/catalog/photos/delete", JSONObject().put("id", catalogId), expectedUid = uid)
+        check(reply.optBoolean("success")) { "No se pudo confirmar el borrado." }
+        published.removePhoto(id)
+    }
+
+    internal suspend fun changePublishedPhotoCategory(id: String, category: String, uid: String) {
+        require(category in publishableGalleryCategories) { "Elige una categoría válida." }
+        val catalogId = publishedPhotoId(id)
+        val body = JSONObject().put("id", catalogId).put("category", category)
+        val reply = RenderGateway.post("api/admin/catalog/photos/category", body, expectedUid = uid)
+        check(reply.optString("id") == catalogId && reply.optString("category") == category) {
+            "No se pudo confirmar el cambio de categoría."
+        }
+        published.changeCategory(id, category)
+    }
+
+    private fun publishedPhotoId(id: String): String {
+        val catalogId = id.removePrefix(PUBLISHED_GALLERY_PHOTO_PREFIX)
+        require(id != catalogId && PHOTO_ID.matches(catalogId)) { "La foto no pertenece al catálogo administrable." }
+        return catalogId
+    }
+
+    private fun combinePhotos(older: List<GalleryPhoto>?, newer: List<GalleryPhoto>?): List<GalleryPhoto>? =
+        if (older == null && newer == null) null
+        else (older.orEmpty() + newer.orEmpty()).sortedByDescending { it.createdAt }
+
+    private fun fetchLegacyPhotos(): List<GalleryPhoto> {
+        val root = readCatalog(LEGACY_URL, 15_000)
+        return buildList {
+            root.keys().forEach { category ->
+                val rows = root.optJSONObject(category) ?: return@forEach
+                for (id in rows.keys()) {
+                    val photo = rows.optJSONObject(id) ?: continue
+                    val imageUrl = photo.optString("imageUrl").trim()
+                    if (photo.optBoolean("active", true) && imageUrl.isNotEmpty()) {
+                        add(GalleryPhoto(
+                            id = id,
+                            category = category,
+                            imageUrl = imageUrl,
+                            title = photo.optString("title", category).trim().ifBlank { category },
+                            createdAt = photo.optLong("createdAt")
+                        ))
+                    }
+                }
             }
         }
     }
 
-    private fun fetchPhotos(): List<GalleryPhoto> {
-        val connection = (URL(PHOTOS_URL).openConnection() as HttpURLConnection).apply {
-            connectTimeout = CONNECT_TIMEOUT_MS
-            readTimeout = READ_TIMEOUT_MS
+    private fun fetchNewPhotos(): List<GalleryPhoto> = buildList {
+        var cursor: String? = null
+        val seen = mutableSetOf<String>()
+        do {
+            val url = cursor?.let { NEW_URL + "?after=" + it } ?: NEW_URL
+            val page = readCatalog(url, 35_000)
+            val rows = page.getJSONArray("rows")
+            for (index in 0 until rows.length()) {
+                val photo = rows.getJSONObject(index)
+                val id = photo.optString("id")
+                val imageUrl = photo.optString("imageUrl")
+                val category = photo.optString("category")
+                if (PHOTO_ID.matches(id) && category.isNotBlank() && imageUrl.startsWith(NEW_IMAGE_BASE)) {
+                    add(GalleryPhoto(
+                        id = PUBLISHED_GALLERY_PHOTO_PREFIX + id,
+                        category = category,
+                        imageUrl = imageUrl,
+                        title = photo.optString("title", category).trim().ifBlank { category },
+                        createdAt = photo.optLong("createdAt")
+                    ))
+                }
+            }
+            cursor = if (page.isNull("next")) null else page.getString("next")
+            cursor?.let { check(PHOTO_ID.matches(it) && seen.add(it)) }
+        } while (cursor != null)
+    }
+
+    private fun readCatalog(url: String, readTimeoutMs: Int): JSONObject {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 6_000
+            readTimeout = readTimeoutMs
             requestMethod = "GET"
-            useCaches = true
         }
         return try {
-            if (connection.responseCode !in 200..299) {
-                throw IllegalStateException("No se pudo cargar la galería.")
-            }
-            val root = connection.inputStream.bufferedReader().use { it.readText() }
-            val photosRoot = JSONObject(root)
-            buildList {
-                photosRoot.keys().forEach { category ->
-                    val categoryObject = photosRoot.optJSONObject(category) ?: return@forEach
-                    categoryObject.keys().forEach { id ->
-                        val photo = categoryObject.optJSONObject(id) ?: return@forEach
-                        val imageUrl = photo.optString("imageUrl").trim()
-                        if (photo.optBoolean("active", true) && imageUrl.isNotEmpty()) {
-                            add(
-                                GalleryPhoto(
-                                    id = id,
-                                    category = category,
-                                    imageUrl = imageUrl,
-                                    title = photo.optString("title", category).trim().ifBlank { category },
-                                    createdAt = photo.optLong("createdAt", 0L)
-                                )
-                            )
-                        }
-                    }
-                }
-            }.sortedByDescending { it.createdAt }
+            check(connection.responseCode in 200..299) { "No se pudo cargar la galería." }
+            JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
         } finally {
             connection.disconnect()
         }
     }
 
     private companion object {
-        const val PHOTOS_URL = "https://forgedream-default-rtdb.firebaseio.com/photos.json"
-        const val CATALOG_CACHE_TTL_MS = 2 * 60 * 1000L
-        const val CONNECT_TIMEOUT_MS = 10_000
-        const val READ_TIMEOUT_MS = 15_000
+        const val LEGACY_URL = "https://forgedream-default-rtdb.firebaseio.com/photos.json"
+        const val NEW_URL = "https://microservicio-render.onrender.com/api/gallery"
+        const val NEW_IMAGE_BASE = "https://res.cloudinary.com/x5mkmw7u/image/upload/"
+        val PHOTO_ID = Regex("[a-f0-9]{32}")
     }
 }

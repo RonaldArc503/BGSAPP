@@ -77,20 +77,69 @@ internal class FaceProportionsExtractor {
     }
 }
 
-/** Compares independent proportion bands. An unclear match stays UNKNOWN. */
+/** Compares independent proportion bands with eligibility penalties to avoid default ROUND bias. */
 internal class FaceProportionsClassifier {
     private data class Prototype(val shape: FaceMorphology, val values: FloatArray)
     private val prototypes = listOf(
-        Prototype(FaceMorphology.ROUND, floatArrayOf(1.15f, .94f, .95f, .81f, .77f, 130f)),
-        Prototype(FaceMorphology.OVAL, floatArrayOf(1.43f, .93f, .94f, .78f, .70f, 118f)),
-        Prototype(FaceMorphology.SQUARE, floatArrayOf(1.22f, .97f, .98f, .94f, .86f, 105f)),
-        Prototype(FaceMorphology.RECTANGULAR, floatArrayOf(1.68f, .97f, .98f, .92f, .84f, 112f)),
-        Prototype(FaceMorphology.TRIANGULAR, floatArrayOf(1.29f, .77f, .82f, 1.01f, .83f, 110f)),
-        Prototype(FaceMorphology.HEART, floatArrayOf(1.39f, 1.05f, 1.00f, .66f, .58f, 120f)),
-        Prototype(FaceMorphology.DIAMOND, floatArrayOf(1.43f, .77f, .83f, .69f, .57f, 119f))
+        Prototype(FaceMorphology.ROUND, floatArrayOf(1.14f, .93f, .94f, .81f, .77f, 131f)),
+        Prototype(FaceMorphology.OVAL, floatArrayOf(1.34f, .92f, .93f, .77f, .70f, 123f)),
+        Prototype(FaceMorphology.SQUARE, floatArrayOf(1.18f, .96f, .97f, .91f, .84f, 113f)),
+        Prototype(FaceMorphology.RECTANGULAR, floatArrayOf(1.48f, .95f, .96f, .89f, .82f, 115f)),
+        Prototype(FaceMorphology.TRIANGULAR, floatArrayOf(1.27f, .80f, .83f, .95f, .81f, 114f)),
+        Prototype(FaceMorphology.HEART, floatArrayOf(1.34f, 1.00f, .97f, .68f, .59f, 122f)),
+        Prototype(FaceMorphology.DIAMOND, floatArrayOf(1.36f, .80f, .84f, .70f, .58f, 121f))
     )
-    private val tolerance = floatArrayOf(.22f, .15f, .15f, .13f, .15f, 24f)
-    private val weight = floatArrayOf(1.5f, .8f, .8f, 1.3f, .7f, .35f)
+    private val tolerance = floatArrayOf(.15f, .11f, .11f, .10f, .12f, 14f)
+    private val weight = floatArrayOf(1.60f, .85f, .80f, 1.35f, .80f, .60f)
+
+    private fun eligibilityPenalty(shape: FaceMorphology, m: FaceProportions): Float = when (shape) {
+        FaceMorphology.ROUND -> {
+            var penalty = 0f
+            if (m.lengthRatio > 1.23f) penalty += (m.lengthRatio - 1.23f) * 10f
+            if (m.jawRatio > .87f) penalty += (m.jawRatio - .87f) * 8f
+            if (m.jawAngle < 124f) penalty += (124f - m.jawAngle) * .07f
+            if (m.foreheadRatio - m.jawRatio > .16f) penalty += (m.foreheadRatio - m.jawRatio - .16f) * 7f
+            if (m.jawRatio - m.foreheadRatio > .06f) penalty += (m.jawRatio - m.foreheadRatio - .06f) * 7f
+            penalty
+        }
+        FaceMorphology.SQUARE -> {
+            var penalty = 0f
+            if (m.jawRatio < .84f) penalty += (.84f - m.jawRatio) * 7f
+            if (m.lengthRatio > 1.32f) penalty += (m.lengthRatio - 1.32f) * 6f
+            if (m.jawAngle > 126f) penalty += (m.jawAngle - 126f) * .05f
+            penalty
+        }
+        FaceMorphology.OVAL -> {
+            var penalty = 0f
+            if (m.lengthRatio < 1.23f) penalty += (1.23f - m.lengthRatio) * 8f
+            if (m.jawRatio > .86f) penalty += (m.jawRatio - .86f) * 6f
+            penalty
+        }
+        FaceMorphology.RECTANGULAR -> {
+            var penalty = 0f
+            if (m.lengthRatio < 1.36f) penalty += (1.36f - m.lengthRatio) * 8f
+            if (m.jawRatio < .81f) penalty += (.81f - m.jawRatio) * 6f
+            penalty
+        }
+        FaceMorphology.HEART -> {
+            var penalty = 0f
+            if (m.foreheadRatio - m.jawRatio < .13f) penalty += (.13f - (m.foreheadRatio - m.jawRatio)) * 7f
+            if (m.jawRatio > .78f) penalty += (m.jawRatio - .78f) * 6f
+            penalty
+        }
+        FaceMorphology.DIAMOND -> {
+            var penalty = 0f
+            if (m.foreheadRatio > .89f) penalty += (m.foreheadRatio - .89f) * 6f
+            if (m.jawRatio > .78f) penalty += (m.jawRatio - .78f) * 6f
+            penalty
+        }
+        FaceMorphology.TRIANGULAR -> {
+            var penalty = 0f
+            if (m.jawRatio - m.foreheadRatio < .04f) penalty += (.04f - (m.jawRatio - m.foreheadRatio)) * 7f
+            penalty
+        }
+        FaceMorphology.UNKNOWN -> 0f
+    }
 
     fun classify(m: FaceProportions?): MorphologyResult {
         if (m == null || !m.valid()) return MorphologyResult(FaceMorphology.UNKNOWN, 0f, null)
@@ -101,43 +150,68 @@ internal class FaceProportionsClassifier {
                 val delta = (values[i] - prototype.values[i]) / tolerance[i]
                 (delta * delta * weight[i]).toDouble()
             }.toFloat() / weight.sum()
-            prototype.shape to exp(-error.toDouble()).toFloat()
+            val totalError = error + eligibilityPenalty(prototype.shape, m)
+            prototype.shape to exp(-totalError.toDouble()).toFloat()
         }.sortedByDescending { it.second }
         val best = ranked[0]; val second = ranked[1]
         val separation = (best.second - second.second) / best.second.coerceAtLeast(.0001f)
         val confidence = (best.second * (.5f + .5f * separation) *
             (1f - m.asymmetry).coerceIn(0f, 1f)).coerceIn(0f, 1f)
-        val clear = best.second >= .40f && separation >= .13f && confidence >= .27f
+        val clear = best.second >= .35f && separation >= .11f && confidence >= .25f
         return MorphologyResult(if (clear) best.first else FaceMorphology.UNKNOWN,
             confidence, m, second.first)
     }
 }
 
-/** Averages coherent measurements, rather than voting on potentially wrong labels. */
+/** A bounded window of normalized proportions, checked against its full history. */
 internal class StableProportions {
     private val samples = ArrayDeque<Pair<Long, FaceProportions>>()
-    private var start = -1L
     private var last = -1L
     var progress = 0f
         private set
+    val sampleCount get() = samples.size
 
-    fun reset() { samples.clear(); start = -1L; last = -1L; progress = 0f }
+    fun reset() { samples.clear(); last = -1L; progress = 0f }
+
+    private fun FaceProportions.vector() = floatArrayOf(
+        lengthRatio, foreheadRatio, templeRatio, jawRatio, chinRatio, jawAngle
+    )
 
     fun observe(time: Long, value: FaceProportions): FaceProportions? {
+        if (!value.valid()) { reset(); return null }
         if (last >= 0 && (time <= last || time - last > 600L)) reset()
-        val previous = samples.lastOrNull()?.second
-        if (previous != null && (abs(value.lengthRatio - previous.lengthRatio) > .09f ||
-                    abs(value.jawRatio - previous.jawRatio) > .08f ||
-                    abs(value.foreheadRatio - previous.foreheadRatio) > .08f)) reset()
-        if (start < 0) start = time
+        // Comparing only adjacent frames misses a slow turn or an opening mouth.
+        val values = value.vector()
+        val limits = floatArrayOf(.06f, .05f, .05f, .05f, .06f, 8f)
+        if (samples.any { (_, old) ->
+            val oldValues = old.vector()
+            values.indices.any { i -> abs(oldValues[i] - values[i]) > limits[i] }
+        }) reset()
         last = time
         samples.addLast(time to value)
-        while (samples.size > 8) samples.removeFirst()
-        progress = ((time - start) / 900f).coerceIn(0f, 1f)
-        if (progress < 1f || samples.size < 5) return null
-        fun mean(read: (FaceProportions) -> Float) = samples.map { read(it.second) }.average().toFloat()
-        val average = FaceProportions(mean { it.length }, mean { it.forehead }, mean { it.temples },
-            mean { it.cheeks }, mean { it.jaw }, mean { it.chin }, mean { it.jawAngle }, mean { it.asymmetry })
-        return average.takeIf { it.valid() }
+        while (samples.size > 24 || time - samples.first().first > 1600L) samples.removeFirst()
+        val duration = time - samples.first().first
+        progress = minOf(duration / 900f, samples.size / 5f).coerceIn(0f, 1f)
+        if (duration < 900L || samples.size < 5) return null
+        fun median(read: (FaceProportions) -> Float): Float {
+            val sorted = samples.map { read(it.second) }.sorted()
+            val middle = sorted.size / 2
+            return if (sorted.size % 2 == 0) (sorted[middle - 1] + sorted[middle]) / 2f else sorted[middle]
+        }
+        // Each frame has equal influence, regardless of its distance from the camera.
+        val scale = median { it.cheeks }
+        val jawRatio = median { it.jawRatio }
+        return FaceProportions(
+            length = median { it.lengthRatio } * scale,
+            forehead = median { it.foreheadRatio } * scale,
+            temples = median { it.templeRatio } * scale,
+            cheeks = scale, jaw = jawRatio * scale,
+            chin = median { it.chinRatio } * jawRatio * scale,
+            jawAngle = median { it.jawAngle }, asymmetry = median { it.asymmetry }
+        ).takeIf { it.valid() }
     }
+
+    fun supports(shape: FaceMorphology, classifier: (FaceProportions) -> FaceMorphology): Boolean =
+        progress >= 1f && shape != FaceMorphology.UNKNOWN && samples.isNotEmpty() &&
+            samples.count { classifier(it.second) == shape }.toFloat() / samples.size >= .75f
 }

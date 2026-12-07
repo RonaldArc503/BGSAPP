@@ -10,4 +10,8 @@
 .cxx/
 *.jks
 *.keystore
+/key0
 app/google-services.json
+/app/release/
+functions/node_modules/
+firebase-debug*.log

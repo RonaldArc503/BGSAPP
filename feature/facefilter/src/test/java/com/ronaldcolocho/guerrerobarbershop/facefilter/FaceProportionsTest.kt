@@ -41,7 +41,15 @@ class FaceProportionsTest {
             classifier.classify(sample(1.2f, .94f, .95f, .81f, .77f, 130f)
                 .copy(cheeks = 0f)).shape)
         assertEquals(FaceMorphology.UNKNOWN,
-            classifier.classify(sample(1.29f, .94f, .95f, .81f, .75f, 125f)).shape)
+            classifier.classify(sample(1.23f, .94f, .95f, .81f, .75f, 127f)).shape)
+    }
+
+    @Test fun realisticOvalAndSquareFacesDoNotFallIntoRound() {
+        val oval = classifier.classify(sample(1.28f, .91f, .92f, .78f, .71f, 125f))
+        assertEquals(FaceMorphology.OVAL, oval.shape)
+
+        val square = classifier.classify(sample(1.18f, .95f, .95f, .89f, .82f, 116f))
+        assertEquals(FaceMorphology.SQUARE, square.shape)
     }
 
     @Test fun stableWindowNeedsSeveralCoherentFramesAndResetsOnJumps() {

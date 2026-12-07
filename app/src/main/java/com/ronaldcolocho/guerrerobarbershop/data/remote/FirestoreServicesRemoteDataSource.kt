@@ -12,6 +12,7 @@ class FirestoreServicesRemoteDataSource @Inject constructor(
     override suspend fun getActiveServices(): List<ServiceFirestoreDto> {
         return firestore.collection(SERVICES_COLLECTION)
             .whereEqualTo("active", true)
+            .limit(100)
             .get()
             .await()
             .documents

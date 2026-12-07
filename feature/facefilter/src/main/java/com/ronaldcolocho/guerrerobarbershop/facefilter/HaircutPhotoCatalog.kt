@@ -6,9 +6,24 @@ data class HaircutPhoto(
     val sourceUrl: String,
     val title: String,
     val detail: String,
-    val recommendedFor: Set<FaceMorphology>
+    val recommendedFor: Set<FaceMorphology>,
+    val credit: String? = null
 ) {
     val assetPath: String get() = "file:///android_asset/haircuts/hombre-${index.toString().padStart(2, '0')}.jpg"
+
+    val aiCorteId: String
+        get() = when (index) {
+            1, 15, 23 -> "buzz_cut_fade"
+            2, 3, 5 -> "textured_crop"
+            4 -> "french_crop"
+            6, 7, 10 -> "curly_fade"
+            8, 12, 13, 21 -> "low_fade_side_part"
+            11, 22, 24, 25, 27 -> "quiff_taper"
+            16, 17 -> "modern_mullet"
+            19 -> "slick_back_taper"
+            20, 26 -> "slick_back_taper"
+            else -> "textured_crop"
+        }
 }
 
 /** Reviewed haircut attributes, not inferred identity or face shape of the photographed person.
@@ -68,7 +83,10 @@ object HaircutPhotoCatalog {
         HaircutPhoto(25, "hombre_1781306097660_p2fx2jx_2", "https://res.cloudinary.com/drz8epbgr/image/upload/v1781306097/barber/photos/hombre/hombre_1781306096924_6zbcaka_2_1000379211.jpg",
             "Quiff lateral corto", "Volumen frontal dirigido hacia un lado; la barba es opcional.", setOf(FaceMorphology.OVAL, FaceMorphology.ROUND, FaceMorphology.SQUARE)),
         HaircutPhoto(26, "hombre_1781824357937_u8h3245_0", "https://res.cloudinary.com/drz8epbgr/image/upload/v1781824357/barber/photos/hombre/hombre_1781824356375_7mfuubt_0_1000384851.jpg",
-            "Flequillo largo texturizado", "Capas hacia delante y al costado, con laterales conservados.", setOf(FaceMorphology.OVAL, FaceMorphology.DIAMOND, FaceMorphology.TRIANGULAR, FaceMorphology.RECTANGULAR))
+            "Flequillo largo texturizado", "Capas hacia delante y al costado, con laterales conservados.", setOf(FaceMorphology.OVAL, FaceMorphology.DIAMOND, FaceMorphology.TRIANGULAR, FaceMorphology.RECTANGULAR)),
+        HaircutPhoto(27, "recommendation_unsplash_S3GxGKyGPWM", "https://unsplash.com/photos/S3GxGKyGPWM",
+            "Quiff con textura y taper", "Frente elevado y transiciones suaves en los laterales; la barba es opcional.", setOf(FaceMorphology.OVAL, FaceMorphology.ROUND, FaceMorphology.SQUARE),
+            credit = "Ahmad Ebadi · Unsplash"),
     )
 
     fun forShape(shape: FaceMorphology): List<HaircutPhoto> =

@@ -1,0 +1,21 @@
+[
+  {
+    "index": 27,
+    "id": "recommendation_unsplash_S3GxGKyGPWM",
+    "downloadId": "S3GxGKyGPWM",
+    "sourceUrl": "https://unsplash.com/photos/S3GxGKyGPWM",
+    "imageUrl": "https://images.unsplash.com/photo-1630827020718-3433092696e7?w=800&h=1000&fit=max&q=82&fm=jpg",
+    "credit": "Ahmad Ebadi · Unsplash",
+    "title": "Quiff con textura y taper",
+    "detail": "Frente elevado y transiciones suaves en los laterales; la barba es opcional.",
+    "shapes": ["OVAL", "ROUND", "SQUARE"],
+    "category": "face_recommendations",
+    "galleryVisible": false,
+    "license": "Unsplash License",
+    "licenseUrl": "https://unsplash.com/license",
+    "reviewedAt": "2026-10-04",
+    "reviewNote": "Etiquetas del corte visible, no de la forma facial del modelo. Referencia externa, no trabajo de la barbería.",
+    "sha256": "e399f191f319442628768626a25e3860f5189a9c285163a482bfeee9bf1f32fa",
+    "preview": "hombre-27.jpg"
+  }
+]

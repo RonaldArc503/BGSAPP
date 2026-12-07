@@ -182,7 +182,7 @@ private fun ResultContent(
             }
 
             Spacer(Modifier.height(20.dp))
-            Text("Estilos recomendados para ti", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Estilos recomendados para tu tipo de rostro", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text("El orden combina proporciones, preferencias declaradas y mantenimiento.",
                 style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
             state.recommendations.forEach { recommendation ->

@@ -1,3 +1,5 @@
+> Actualización: [detector, catálogo ampliado y pruebas de octubre](DETECTOR_ROSTRO_2026-10.md). El comportamiento descrito abajo es histórico.
+
 # Cortes por forma de rostro
 
 ## Comportamiento

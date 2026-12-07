@@ -5,5 +5,6 @@ data class User(
     val name: String,
     val email: String,
     val role: String = "client",
+    val status: String = "ACTIVE",
     val createdAt: Long? = null
 )

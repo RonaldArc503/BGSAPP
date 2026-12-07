@@ -7,7 +7,9 @@ $archive = [IO.Compression.ZipFile]::OpenRead($ApkPath)
 $sha = [Security.Cryptography.SHA256]::Create()
 try {
     $photos = Get-ChildItem (Join-Path $project 'feature\facefilter\src\main\assets\haircuts') -File -Filter '*.jpg'
-    if ($photos.Count -ne 26) { throw 'Expected 26 reviewed source photos' }
+    $extras = (Get-Content (Join-Path $project 'art\hair\recommendation-extras.json') -Raw | ConvertFrom-Json)
+    $expectedCount = 26 + $extras.Count
+    if ($photos.Count -ne $expectedCount) { throw 'Unexpected number of reviewed source photos' }
     foreach ($photo in $photos) {
         $entry = $archive.GetEntry('assets/haircuts/' + $photo.Name)
         if (!$entry) { throw ('Missing APK photo: ' + $photo.Name) }
@@ -18,5 +20,5 @@ try {
     if (!$archive.GetEntry('assets/face_landmarker.task')) { throw 'Missing offline face model' }
     $obsolete = $archive.Entries | Where-Object { $_.FullName -match '\.glb$|hair_segmenter\.tflite$|assets/previews/|libfilament|libgltfio' }
     if ($obsolete) { throw ('Obsolete AR resources packaged: ' + ($obsolete.FullName -join ', ')) }
-    Write-Output 'PASS: 26 source photos match SHA-256; offline face model present; no 3D models, AR previews, hair segmenter or Filament libraries.'
+    Write-Output ("PASS: {0} source photos match SHA-256; offline face model present; no retired AR assets." -f $photos.Count)
 } finally { $sha.Dispose(); $archive.Dispose() }

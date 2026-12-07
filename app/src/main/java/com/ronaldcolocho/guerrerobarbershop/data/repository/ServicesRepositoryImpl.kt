@@ -6,15 +6,27 @@ import com.ronaldcolocho.guerrerobarbershop.data.remote.ServicesRemoteDataSource
 import com.ronaldcolocho.guerrerobarbershop.domain.model.Service
 import com.ronaldcolocho.guerrerobarbershop.domain.repository.ServicesRepository
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class ServicesRepositoryImpl @Inject constructor(
     private val remoteDataSource: ServicesRemoteDataSource
 ) : ServicesRepository {
+    private val mutex = Mutex()
+    private var cached: List<Service>? = null
+    private var fetchedAt = 0L
 
-    override suspend fun getActiveServices(): Result<List<Service>> = try {
-        Result.success(remoteDataSource.getActiveServices().map { it.toDomain() })
-    } catch (exception: Exception) {
-        Result.failure(mapToUserFriendlyException(exception))
+    override suspend fun getActiveServices(): Result<List<Service>> = mutex.withLock {
+        val now = System.nanoTime() / 1_000_000
+        cached?.takeIf { now - fetchedAt in 0 until 60_000 }?.let { return@withLock Result.success(it) }
+        try {
+            val fresh = remoteDataSource.getActiveServices().map { it.toDomain() }
+            cached = fresh.takeIf { it.isNotEmpty() }
+            fetchedAt = System.nanoTime() / 1_000_000
+            Result.success(fresh)
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (exception: Exception) { Result.failure(mapToUserFriendlyException(exception)) }
     }
 
     private fun mapToUserFriendlyException(exception: Exception): Exception = when (exception) {

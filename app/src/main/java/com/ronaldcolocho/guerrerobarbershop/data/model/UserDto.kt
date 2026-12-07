@@ -8,6 +8,7 @@ data class UserDto(
     val name: String = "",
     val email: String = "",
     val role: String = "client",
+    val status: String = "ACTIVE",
     val createdAt: Timestamp? = null
 ) {
     fun toDomain(): User {
@@ -16,6 +17,7 @@ data class UserDto(
             name = name,
             email = email,
             role = role,
+            status = status,
             createdAt = createdAt?.toDate()?.time
         )
     }
@@ -27,6 +29,7 @@ data class UserDto(
                 name = user.name,
                 email = user.email,
                 role = user.role,
+                status = user.status,
                 createdAt = user.createdAt?.let { Timestamp(java.util.Date(it)) }
             )
         }

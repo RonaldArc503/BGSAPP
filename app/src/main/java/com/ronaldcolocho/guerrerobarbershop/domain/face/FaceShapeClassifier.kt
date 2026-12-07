@@ -119,15 +119,15 @@ class FaceMeasurementsExtractor {
 class FaceShapeClassifier {
     private data class Prototype(val shape: FaceShape, val ratios: FloatArray)
 
-    private val tolerances = floatArrayOf(.22f, .12f, .12f, .13f, .13f, .16f, 22f)
-    private val weights = floatArrayOf(.65f, 1.10f, .85f, 1.05f, 1.30f, .85f, .55f)
+    private val tolerances = floatArrayOf(.15f, .10f, .10f, .11f, .10f, .12f, 14f)
+    private val weights = floatArrayOf(1.50f, .90f, .80f, 1.00f, 1.30f, .80f, .60f)
     private val prototypes = listOf(
-        Prototype(FaceShape.OVAL, floatArrayOf(1.45f, .93f, .93f, .86f, .80f, .72f, 118f)),
-        Prototype(FaceShape.ROUND, floatArrayOf(1.18f, .94f, .94f, .88f, .82f, .78f, 130f)),
-        Prototype(FaceShape.SQUARE, floatArrayOf(1.22f, .98f, .98f, .96f, .94f, .88f, 105f)),
-        Prototype(FaceShape.OBLONG, floatArrayOf(1.68f, .97f, .97f, .96f, .93f, .86f, 112f)),
-        Prototype(FaceShape.HEART, floatArrayOf(1.40f, 1.05f, 1.00f, .78f, .68f, .58f, 120f)),
-        Prototype(FaceShape.DIAMOND, floatArrayOf(1.45f, .82f, .86f, .82f, .70f, .60f, 118f))
+        Prototype(FaceShape.OVAL, floatArrayOf(1.34f, .92f, .93f, .84f, .77f, .70f, 124f)),
+        Prototype(FaceShape.ROUND, floatArrayOf(1.14f, .93f, .94f, .87f, .81f, .77f, 131f)),
+        Prototype(FaceShape.SQUARE, floatArrayOf(1.18f, .96f, .97f, .94f, .91f, .85f, 114f)),
+        Prototype(FaceShape.OBLONG, floatArrayOf(1.48f, .95f, .96f, .93f, .89f, .83f, 115f)),
+        Prototype(FaceShape.HEART, floatArrayOf(1.34f, 1.00f, .98f, .76f, .68f, .59f, 122f)),
+        Prototype(FaceShape.DIAMOND, floatArrayOf(1.36f, .81f, .85f, .78f, .70f, .58f, 121f))
     )
 
     fun classify(face: FaceGeometry): FaceShapeResult = classify(FaceMeasurementsExtractor().extract(face))
@@ -160,7 +160,7 @@ class FaceShapeClassifier {
         val separation = ((best.value - next.value) / best.value.coerceAtLeast(.0001f)).coerceIn(0f, 1f)
         val symmetryQuality = (1f - measurements.asymmetryScore * 1.5f).coerceIn(.55f, 1f)
         val confidence = (best.value * (.45f + .55f * separation) * symmetryQuality).coerceIn(0f, 1f)
-        val determined = best.value >= .30f && separation >= .12f && confidence >= .22f
+        val determined = best.value >= .30f && separation >= .10f && confidence >= .20f
         return FaceShapeResult(
             shape = if (determined) best.key else FaceShape.UNDETERMINED,
             confidence = confidence,
@@ -173,23 +173,44 @@ class FaceShapeClassifier {
     private fun eligibilityPenalty(shape: FaceShape, m: FaceMeasurements): Float = when (shape) {
         FaceShape.ROUND -> {
             var penalty = 0f
-            if (m.lengthToCheek > 1.34f) penalty += 1.4f
-            if (m.jawToCheek > .89f) penalty += 1.1f
-            if (m.jawToCheek < .75f) penalty += .9f
-            if (m.foreheadToCheek < .86f) penalty += .8f
-            if (m.foreheadToCheek - m.jawToCheek > .15f) penalty += 1.1f
+            if (m.lengthToCheek > 1.23f) penalty += (m.lengthToCheek - 1.23f) * 10f
+            if (m.jawToCheek > .87f) penalty += (m.jawToCheek - .87f) * 8f
+            if (m.jawAngle < 124f) penalty += (124f - m.jawAngle) * .07f
+            if (m.foreheadToCheek - m.jawToCheek > .15f) penalty += (m.foreheadToCheek - m.jawToCheek - .15f) * 7f
+            if (m.jawToCheek - m.foreheadToCheek > .06f) penalty += (m.jawToCheek - m.foreheadToCheek - .06f) * 7f
             penalty
         }
-        FaceShape.SQUARE -> if (m.jawToCheek < .86f) 1.2f else 0f
-        FaceShape.OBLONG -> if (m.lengthToCheek < 1.48f) 1.5f else 0f
-        FaceShape.HEART -> if (m.foreheadToCheek - m.jawToCheek < .14f) 1.3f else 0f
+        FaceShape.SQUARE -> {
+            var penalty = 0f
+            if (m.jawToCheek < .84f) penalty += (.84f - m.jawToCheek) * 7f
+            if (m.lengthToCheek > 1.32f) penalty += (m.lengthToCheek - 1.32f) * 6f
+            if (m.jawAngle > 126f) penalty += (m.jawAngle - 126f) * .05f
+            penalty
+        }
+        FaceShape.OVAL -> {
+            var penalty = 0f
+            if (m.lengthToCheek < 1.23f) penalty += (1.23f - m.lengthToCheek) * 8f
+            if (m.jawToCheek > .86f) penalty += (m.jawToCheek - .86f) * 6f
+            penalty
+        }
+        FaceShape.OBLONG -> {
+            var penalty = 0f
+            if (m.lengthToCheek < 1.36f) penalty += (1.36f - m.lengthToCheek) * 8f
+            if (m.jawToCheek < .81f) penalty += (.81f - m.jawToCheek) * 6f
+            penalty
+        }
+        FaceShape.HEART -> {
+            var penalty = 0f
+            if (m.foreheadToCheek - m.jawToCheek < .13f) penalty += (.13f - (m.foreheadToCheek - m.jawToCheek)) * 7f
+            if (m.jawToCheek > .78f) penalty += (m.jawToCheek - .78f) * 6f
+            penalty
+        }
         FaceShape.DIAMOND -> {
             var penalty = 0f
-            if (m.foreheadToCheek > .92f) penalty += 1f
-            if (m.jawToCheek > .80f) penalty += 1f
+            if (m.foreheadToCheek > .89f) penalty += (m.foreheadToCheek - .89f) * 6f
+            if (m.jawToCheek > .78f) penalty += (m.jawToCheek - .78f) * 6f
             penalty
         }
-        FaceShape.OVAL -> if (m.lengthToCheek !in 1.28f..1.60f) .9f else 0f
         FaceShape.UNDETERMINED -> 0f
     }
 }

@@ -55,8 +55,7 @@ class FaceCameraSession(
             try {
                 detector = FaceLandmarkerDataSource(context.applicationContext)
                 main.execute { if (!closed.get()) bindCamera() }
-            } catch (_: Exception) { fail("No pudimos iniciar el detector facial.") }
-            catch (_: OutOfMemoryError) { fail("No hay memoria suficiente. Cierra otras apps y reintenta.") }
+            } catch (_: Throwable) { fail("No pudimos iniciar el detector facial.") }
         }
     }
 
@@ -71,7 +70,7 @@ class FaceCameraSession(
                     fail("Este dispositivo no tiene una cámara frontal disponible.")
                     return@addListener
                 }
-                val rotation = previewView.display.rotation
+                val rotation = previewView.display?.rotation ?: android.view.Surface.ROTATION_0
                 val previewUseCase = Preview.Builder().setTargetRotation(rotation).build()
                 val imageAnalysis = ImageAnalysis.Builder()
                     .setTargetRotation(rotation)
@@ -86,13 +85,15 @@ class FaceCameraSession(
                 imageAnalysis.setAnalyzer(executor, ::analyze)
                 previewUseCase.setSurfaceProvider(previewView.surfaceProvider)
                 // Both use cases see the same sensor region, even with differing resolutions.
-                val viewport = requireNotNull(previewView.viewPort)
-                val group = UseCaseGroup.Builder().setViewPort(viewport)
-                    .addUseCase(previewUseCase).addUseCase(imageAnalysis).build()
+                val groupBuilder = UseCaseGroup.Builder()
+                    .addUseCase(previewUseCase).addUseCase(imageAnalysis)
+                previewView.viewPort?.let { groupBuilder.setViewPort(it) }
+                val group = groupBuilder.build()
+                cameraProvider.unbindAll()
                 val camera = cameraProvider.bindToLifecycle(owner, CameraSelector.DEFAULT_FRONT_CAMERA, group)
                 cameraInfo = camera.cameraInfo
                 camera.cameraInfo.cameraState.observe(owner, cameraObserver)
-            } catch (_: Exception) { fail("No pudimos abrir la cámara. Intenta nuevamente.") }
+            } catch (_: Throwable) { fail("No pudimos abrir la cámara. Intenta nuevamente.") }
         }, main)
     }
 

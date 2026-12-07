@@ -24,6 +24,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -129,7 +130,8 @@ fun AuthScreen(
                 text = "Guerrero Barber Shop",
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
+                color = MaterialTheme.colorScheme.primary,
+                textAlign = TextAlign.Center
             )
 
             Text(
@@ -140,6 +142,27 @@ fun AuthScreen(
             )
 
             Spacer(modifier = Modifier.height(24.dp))
+
+            GoogleAuthButton(
+                label = "Continuar con Google",
+                onToken = { viewModel.loginWithGoogle(it) },
+                onError = viewModel::showError,
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !uiState.isLoading
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                HorizontalDivider(Modifier.weight(1f))
+                Text(
+                    text = "o usa tu correo",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                HorizontalDivider(Modifier.weight(1f))
+            }
 
             // Tab Selector
             TabRow(
@@ -205,7 +228,7 @@ fun AuthScreen(
             OutlinedTextField(
                 value = password,
                 onValueChange = { password = it },
-                label = { Text("Contraseña (mínimo 6 caracteres)") },
+                label = { Text(if (selectedTab == 0) "Contraseña" else "Contraseña (mínimo 6 caracteres)") },
                 leadingIcon = {
                     Icon(Icons.Default.Lock, contentDescription = null)
                 },
