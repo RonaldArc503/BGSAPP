@@ -46,6 +46,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -70,6 +72,8 @@ import com.ronaldcolocho.guerrerobarbershop.presentation.theme.SteelPetrol
 import com.ronaldcolocho.guerrerobarbershop.presentation.theme.TextSecondaryDark
 import java.text.DateFormat
 import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 @Composable
 fun LoyaltyScreen(
@@ -79,10 +83,18 @@ fun LoyaltyScreen(
 ) {
     val state by viewModel.loyalty.collectAsStateWithLifecycle()
     val staff by viewModel.staff.collectAsStateWithLifecycle()
+    val scans by viewModel.verifiedScans.collectAsStateWithLifecycle()
     val colors = MaterialTheme.colorScheme
+    val scanDate = remember {
+        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, Locale.forLanguageTag("es-SV"))
+            .apply { timeZone = TimeZone.getTimeZone("America/El_Salvador") }
+    }
 
     LaunchedEffect(staff.canShowQr, state.loading, state.qrToken) {
         if (staff.canShowQr && !state.loading && state.qrToken == null) viewModel.ensureQr()
+    }
+    LaunchedEffect(staff.role) {
+        if (staff.canRegister) viewModel.loadVerifiedScans()
     }
 
     LazyColumn(
@@ -97,34 +109,35 @@ fun LoyaltyScreen(
             staff.canShowQr -> {
                 val account = state.account
                 val required = (account?.requiredVisits ?: 7).coerceAtLeast(1)
-                val available = state.rewards.filter { it.status == "AVAILABLE" }
-                val percent = available.firstOrNull()?.discountPercent ?: account?.rewardPercent
+                val rewardId = account?.availableRewardId
+                val percent = state.rewards.firstOrNull { it.id == rewardId && it.status == "AVAILABLE" }
+                    ?.discountPercent ?: account?.rewardPercent
                 val free = percent == 100
                 item {
                     LoyaltyCard(
                         progress = (account?.completedVisits ?: 0).coerceIn(0, required),
                         required = required,
-                        available = available.isNotEmpty() || account?.availableRewardId != null,
+                        available = rewardId != null,
                         free = free,
                         registeredToday = LoyaltyRepository.isRegisteredToday(account?.lastVisitAtMillis)
                     )
                 }
-                if (available.isNotEmpty()) {
-                    items(available, key = { "reward-${it.id}" }) { reward ->
-                        Text(
-                            "Disponible · ${rewardName(reward.discountPercent)}",
-                            modifier = Modifier.padding(top = 12.dp),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = colors.primary
+                item {
+                    if (rewardId != null) {
+                        LoyaltyRewardTicket(
+                            title = rewardName(percent ?: 0),
+                            detail = "Tu premio está listo para canjear en la barbería.",
+                            action = if (free) "Canjear mi corte gratis" else "Canjear mi recompensa",
+                            onAction = onShowQr,
+                            modifier = Modifier.padding(top = 16.dp)
+                        )
+                    } else {
+                        BarberButton(
+                            "Mostrar mi QR al barbero",
+                            onShowQr,
+                            Modifier.fillMaxWidth().padding(top = 20.dp)
                         )
                     }
-                }
-                item {
-                    BarberButton(
-                        "Mostrar mi QR al barbero",
-                        onShowQr,
-                        Modifier.fillMaxWidth().padding(top = 20.dp)
-                    )
                 }
                 (state.error ?: staff.error?.takeIf { state.qrToken == null })?.let { message ->
                     item {
@@ -171,6 +184,33 @@ fun LoyaltyScreen(
                         style = MaterialTheme.typography.bodySmall
                     )
                     BarberButton("Escanear QR de cliente", onRegister, Modifier.fillMaxWidth())
+                }
+                item {
+                    BarberSectionLabel("Historial de escaneos", Modifier.padding(top = 22.dp, bottom = 12.dp))
+                    HorizontalDivider()
+                }
+                items(scans.entries, key = { it.id }) { scan ->
+                    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(scan.clientName, style = MaterialTheme.typography.titleSmall)
+                        Text(scan.serviceName, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                        scan.createdAt?.let {
+                            Text(scanDate.format(Date(it)), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    HorizontalDivider()
+                }
+                if (scans.loading || scans.error || scans.hasMore || scans.entries.isEmpty()) {
+                    item {
+                        when {
+                            scans.loading -> CircularProgressIndicator(Modifier.size(28.dp))
+                            scans.error -> {
+                                Text("No pudimos cargar el historial de escaneos.", color = colors.error)
+                                OutlinedButton(onClick = viewModel::retryVerifiedScans) { Text("Reintentar") }
+                            }
+                            scans.hasMore -> OutlinedButton(onClick = { viewModel.loadVerifiedScans(reset = false) }) { Text("Cargar más") }
+                            else -> Text("Aún no has registrado visitas por QR.", color = colors.onSurfaceVariant)
+                        }
+                    }
                 }
             }
             else -> item {
@@ -270,10 +310,38 @@ private fun LoyaltyCard(progress: Int, required: Int, available: Boolean, free: 
     }
 }
 
-private fun rewardName(percent: Int): String = when (percent) {
+internal fun rewardName(percent: Int): String = when (percent) {
     100 -> "Corte gratis"
     in 1..99 -> "$percent% de descuento"
     else -> "Recompensa"
+}
+
+@Composable
+private fun LoyaltyRewardTicket(
+    title: String,
+    detail: String,
+    action: String,
+    onAction: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier.fillMaxWidth().clip(shape)
+            .background(Brush.linearGradient(listOf(colors.primary.copy(alpha = 0.22f), colors.surface)))
+            .border(1.dp, colors.primary.copy(alpha = 0.65f), shape).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.CardGiftcard, contentDescription = null, tint = colors.primary)
+            Text(title, style = MaterialTheme.typography.titleLarge, color = colors.onSurface)
+        }
+        Text(detail, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+        Button(onClick = onAction, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text(action)
+        }
+    }
 }
 
 @Composable
@@ -322,7 +390,11 @@ fun LoyaltyRegisterScreen(
     val clientScroll = if (state.client != null) Modifier.verticalScroll(rememberScrollState()) else Modifier
 
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        ScreenTopBar(title = "Registrar visita de lealtad", onBack = onBack)
+        ScreenTopBar(
+            title = if (state.client?.availableRewards?.isNotEmpty() == true || state.rewardRedeemed) "Canje de Lealtad"
+            else "Registrar visita de lealtad",
+            onBack = onBack
+        )
         Column(
             Modifier
                 .fillMaxSize()
@@ -354,22 +426,23 @@ fun LoyaltyRegisterScreen(
                     ) {
                         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
-                                text = "✓ ¡Operación completada con éxito!",
+                                text = if (state.rewardRedeemed) "Premio validado" else "Visita registrada",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = BronzeLight
                             )
                             Text(
-                                text = "Progreso del cliente: ${result.progress} / ${result.requiredVisits} cortes",
+                                text = "${result.name} · ${result.progress} de ${result.requiredVisits} sellos",
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = PureWhite
                             )
 
-                            val milestoneFeedback = if (result.progress >= result.requiredVisits || result.availableRewards.isNotEmpty()) {
-                                "👑 ¡HITO ALCANZADO! El cliente completó los 7 cortes y tiene un CORTE GRATIS disponible."
-                            } else {
-                                "Faltan ${result.requiredVisits - result.progress} cortes para desbloquear el CORTE GRATIS."
+                            val milestoneFeedback = when {
+                                state.rewardRedeemed -> "El canje quedó registrado y la tarjeta nueva ya está activa."
+                                result.availableRewards.isNotEmpty() ->
+                                    "Completó los ${result.requiredVisits} sellos. Premio disponible: ${rewardName(result.availableRewards.first().discountPercent)}."
+                                else -> "Sellos para desbloquear el premio: ${(result.requiredVisits - result.progress).coerceAtLeast(0)}."
                             }
                             Text(milestoneFeedback, color = BronzeAccent, fontWeight = FontWeight.Medium)
                         }
@@ -406,9 +479,6 @@ fun LoyaltyRegisterScreen(
                 }
                 else -> {
                     val client = state.client!!
-                    val servicesViewModel: ServicesViewModel = hiltViewModel()
-                    val catalog by servicesViewModel.uiState.collectAsStateWithLifecycle()
-                    var selectedService by remember(client.clientId) { mutableStateOf<String?>(null) }
 
                     // Customer Header Card
                     Card(
@@ -422,6 +492,24 @@ fun LoyaltyRegisterScreen(
                             Text("Progreso actual: ${client.progress} / ${client.requiredVisits} cortes", fontWeight = FontWeight.SemiBold, color = BronzeAccent)
                         }
                     }
+
+                    val reward = client.availableRewards.firstOrNull()
+                    if (reward != null) {
+                        LoyaltyRewardTicket(
+                            title = rewardName(reward.discountPercent),
+                            detail = "Al validar el premio, se registrará el canje y comenzará una tarjeta nueva.",
+                            action = if (state.loadingClient) "Validando…" else "Validar premio",
+                            enabled = !state.loadingClient,
+                            onAction = { viewModel.redeem(reward.id) }
+                        )
+                        state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        OutlinedButton(onClick = viewModel::scanAnother, enabled = !state.loadingClient) { Text("Escanear otro QR") }
+                        return@Column
+                    }
+
+                    val servicesViewModel: ServicesViewModel = hiltViewModel()
+                    val catalog by servicesViewModel.uiState.collectAsStateWithLifecycle()
+                    var selectedService by remember(client.clientId) { mutableStateOf<String?>(null) }
 
                     // VALIDATION FEEDBACK: If already registered today
                     if (client.alreadyRegisteredToday) {
@@ -453,27 +541,6 @@ fun LoyaltyRegisterScreen(
                                         color = PureWhite
                                     )
                                 }
-                            }
-                        }
-                    }
-
-                    // Available rewards to redeem
-                    if (client.availableRewards.isNotEmpty()) {
-                        Text("Recompensas listas para canjear:", fontWeight = FontWeight.Bold, color = PureWhite)
-                        client.availableRewards.forEach { reward ->
-                            Button(
-                                onClick = { viewModel.redeem(reward.id) },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFFFFD700),
-                                    contentColor = DeepPetrol
-                                ),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = "👑 Canjear CORTE GRATIS",
-                                    fontWeight = FontWeight.Bold
-                                )
                             }
                         }
                     }

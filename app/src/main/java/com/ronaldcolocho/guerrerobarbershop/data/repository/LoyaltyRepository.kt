@@ -2,10 +2,12 @@ package com.ronaldcolocho.guerrerobarbershop.data.repository
 
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Source
 import com.ronaldcolocho.guerrerobarbershop.domain.model.LoyaltyAccount
 import com.ronaldcolocho.guerrerobarbershop.domain.model.LoyaltyClientPreview
 import com.ronaldcolocho.guerrerobarbershop.domain.model.LoyaltyReward
@@ -34,6 +36,15 @@ data class LoyaltyState(
 ) {
     val qrToken: String? get() = account?.qrToken?.takeIf { it.isNotBlank() } ?: preparedQrToken
 }
+
+data class VerifiedScan(
+    val id: String,
+    val clientName: String,
+    val serviceName: String,
+    val createdAt: Long?
+)
+
+data class VerifiedScanPage(val scans: List<VerifiedScan>, val next: DocumentSnapshot?)
 
 /** Client reads are live; staff mutations are Firestore transactions guarded by Security Rules. */
 @Singleton
@@ -128,17 +139,19 @@ class LoyaltyRepository @Inject constructor(
 
     suspend fun lookup(token: String): Result<LoyaltyClientPreview> {
         return try {
-            val found = firestore.collection("loyaltyAccounts").whereEqualTo("qrToken", normalizeToken(token)).limit(1).get().await()
+            val found = firestore.collection("loyaltyAccounts").whereEqualTo("qrToken", normalizeToken(token)).limit(1).get(Source.SERVER).await()
             val account = found.documents.firstOrNull() ?: return Result.failure(Exception("No encontramos un cliente para este QR."))
             val lastVisitMillis = account.getTimestamp("lastVisitAt")?.toDate()?.time
             val alreadyRegistered = isRegisteredToday(lastVisitMillis)
-            val rewards = account.reference.collection("rewards").whereEqualTo("status", "AVAILABLE").get().await().documents.map {
+            val reward = account.getString("availableRewardId")?.let { rewardId ->
+                val snapshot = account.reference.collection("rewards").document(rewardId).get(Source.SERVER).await()
+                check(snapshot.getString("status") == "AVAILABLE") { "El premio ya no está disponible. Vuelve a escanear el QR." }
                 LoyaltyReward(
-                    id = it.id,
+                    id = rewardId,
                     status = "AVAILABLE",
-                    discountPercent = (it.getLong("discountPercent") ?: DEFAULT_REWARD_PERCENT).toInt(),
-                    createdAtMillis = it.getTimestamp("createdAt")?.toDate()?.time,
-                    title = "Corte Gratis"
+                    discountPercent = (snapshot.getLong("discountPercent") ?: DEFAULT_REWARD_PERCENT).toInt(),
+                    createdAtMillis = snapshot.getTimestamp("createdAt")?.toDate()?.time,
+                    title = snapshot.getString("title") ?: "Recompensa de Lealtad"
                 )
             }
             Result.success(
@@ -147,7 +160,7 @@ class LoyaltyRepository @Inject constructor(
                     name = account.getString("clientName") ?: "Cliente",
                     progress = (account.getLong("completedVisits") ?: 0).toInt(),
                     requiredVisits = (account.getLong("requiredVisits") ?: DEFAULT_REQUIRED_VISITS).toInt(),
-                    availableRewards = rewards,
+                    availableRewards = listOfNotNull(reward),
                     alreadyRegisteredToday = alreadyRegistered,
                     lastVisitMillis = lastVisitMillis
                 )
@@ -156,6 +169,31 @@ class LoyaltyRepository @Inject constructor(
         } catch (e: Exception) {
             Result.failure(Exception(e.message ?: "No se pudo validar el QR."))
         }
+    }
+
+    suspend fun verifiedScans(uid: String, after: DocumentSnapshot?): VerifiedScanPage {
+        check(auth.currentUser?.uid == uid) { "La sesión cambió." }
+        var query = firestore.collectionGroup("transactions")
+            .whereEqualTo("barberId", uid)
+            .whereEqualTo("type", "EARN")
+            .whereEqualTo("source", "QR_SCAN")
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+        if (after != null) query = query.startAfter(after)
+        val documents = query.limit(25).get(Source.SERVER).await().documents
+        check(auth.currentUser?.uid == uid) { "La sesión cambió." }
+        return VerifiedScanPage(
+            scans = documents.mapNotNull { snapshot ->
+                val path = snapshot.reference.path.split('/')
+                if (path.size != 4 || path.first() != "loyaltyAccounts") return@mapNotNull null
+                VerifiedScan(
+                    snapshot.reference.path,
+                    snapshot.getString("clientName")?.takeIf { it.isNotBlank() } ?: "Cliente",
+                    snapshot.getString("serviceName")?.takeIf { it.isNotBlank() } ?: "Servicio",
+                    snapshot.getTimestamp("createdAt")?.toDate()?.time
+                )
+            },
+            next = documents.lastOrNull().takeIf { documents.size == 25 }
+        )
     }
 
     suspend fun registerVisit(token: String, serviceId: String): Result<LoyaltyClientPreview> {
@@ -232,6 +270,7 @@ class LoyaltyRepository @Inject constructor(
                 )
 
                 val reward = if (next == required) {
+                    val title = if (discount == 100) "Corte Gratis" else "$discount% de descuento"
                     update["availableRewardId"] = rewardId
                     update["activeCycleId"] = null
                     tx.update(
@@ -250,7 +289,7 @@ class LoyaltyRepository @Inject constructor(
                             "clientId" to clientId,
                             "status" to "AVAILABLE",
                             "discountPercent" to discount,
-                            "title" to "Corte Gratis",
+                            "title" to title,
                             "loyaltyCycleId" to cycleId,
                             "unlockedByTransactionId" to transactionId,
                             "createdAt" to FieldValue.serverTimestamp(),
@@ -267,12 +306,12 @@ class LoyaltyRepository @Inject constructor(
                             "visits" to 0,
                             "loyaltyCycleId" to cycleId,
                             "rewardId" to rewardId,
-                            "serviceName" to "Corte Gratis (7° corte)",
+                            "serviceName" to title,
                             "source" to "SYSTEM",
                             "createdAt" to FieldValue.serverTimestamp()
                         )
                     )
-                    LoyaltyReward(rewardId, "AVAILABLE", discount, title = "Corte Gratis")
+                    LoyaltyReward(rewardId, "AVAILABLE", discount, title = title)
                 } else null
 
                 tx.update(accountRef, update)
@@ -308,16 +347,23 @@ class LoyaltyRepository @Inject constructor(
         }
     }
 
-    suspend fun redeem(clientId: String, rewardId: String): Result<Unit> {
+    suspend fun redeem(clientId: String, rewardId: String, token: String): Result<Int> {
         return try {
             val staff = auth.currentUser ?: return Result.failure(Exception("Inicia sesión para continuar."))
             val accountRef = firestore.collection("loyaltyAccounts").document(clientId)
             val cycleId = "cycle_${UUID.randomUUID()}"
             val transactionId = "redeem_${UUID.randomUUID()}"
-            firestore.runTransaction { tx ->
+            val requiredVisits = firestore.runTransaction { tx ->
                 val account = tx.get(accountRef)
                 val reward = tx.get(accountRef.collection("rewards").document(rewardId))
                 val program = tx.get(programRef)
+                val staffProfile = tx.get(firestore.collection("users").document(staff.uid))
+                val role = staffProfile.getString("role")?.trim()?.uppercase()
+                val active = staffProfile.getString("status")?.equals("ACTIVE", ignoreCase = true) != false
+                check(auth.currentUser?.uid == staff.uid && active && role in listOf("BARBER", "ADMIN")) {
+                    "Se necesita una cuenta activa de barbero o administrador."
+                }
+                check(account.getString("qrToken") == normalizeToken(token)) { "El QR del cliente cambió. Vuelve a escanearlo." }
                 if (!account.exists() || !reward.exists() || reward.getString("status") != "AVAILABLE" || account.getString("availableRewardId") != rewardId) {
                     throw IllegalStateException("La recompensa no está disponible.")
                 }
@@ -341,10 +387,10 @@ class LoyaltyRepository @Inject constructor(
                         "clientName" to (account.getString("clientName") ?: "Cliente"),
                         "barberId" to staff.uid,
                         "barberName" to (staff.displayName ?: "Personal"),
-                        "barberRole" to "BARBER",
+                        "barberRole" to role,
                         "type" to "REWARD_REDEEMED",
                         "visits" to 0,
-                        "serviceName" to "Corte Gratis",
+                        "serviceName" to (reward.getString("title") ?: "Recompensa de Lealtad"),
                         "loyaltyCycleId" to reward.getString("loyaltyCycleId"),
                         "rewardId" to rewardId,
                         "source" to "QR_SCAN",
@@ -375,8 +421,9 @@ class LoyaltyRepository @Inject constructor(
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
+                required
             }.await()
-            Result.success(Unit)
+            Result.success(requiredVisits)
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (e: Exception) {
             Result.failure(Exception(e.message ?: "No se pudo canjear la recompensa."))

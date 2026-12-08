@@ -1,6 +1,8 @@
 package com.ronaldcolocho.guerrerobarbershop.presentation.loyalty
 
 import android.graphics.Bitmap
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -23,6 +25,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.CardGiftcard
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,6 +47,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.style.TextAlign
@@ -93,7 +98,10 @@ internal fun LoyaltyQrContent(
                 Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
                     .padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 12.dp)
             ) {
-                BarberScreenTitle("Mi QR")
+                val account = state.account
+                val rewardId = account?.availableRewardId
+                val claim = staff.canShowQr && rewardId != null
+                if (!claim) BarberScreenTitle("Mi QR")
                 when {
                     staff.verifyingRole -> Box(
                         Modifier.fillMaxWidth().height(160.dp),
@@ -108,25 +116,31 @@ internal fun LoyaltyQrContent(
                         color = colors.onSurfaceVariant
                     )
                     else -> {
-                        val account = state.account
                         val token = state.qrToken.orEmpty()
                         val error = state.error ?: staff.error
-                        Text(
-                            "Muéstralo a tu barbero al pagar.",
-                            modifier = Modifier.padding(top = 8.dp),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant
-                        )
+                        val required = (account?.requiredVisits ?: LoyaltyRepository.DEFAULT_REQUIRED_VISITS).coerceAtLeast(1)
+                        val percent = state.rewards.firstOrNull { it.id == rewardId }?.discountPercent
+                            ?: account?.rewardPercent
+                        if (claim) {
+                            RewardClaimHeader(rewardName(percent ?: 0), required, Modifier.padding(bottom = 16.dp))
+                        } else {
+                            Text(
+                                "Muéstralo a tu barbero al pagar.",
+                                modifier = Modifier.padding(top = 8.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant
+                            )
+                        }
                         if (token.isNotBlank() || error == null) {
                             LoyaltyQrCard(
                                 token = token,
-                                freeCut = account?.rewardPercent == 100,
-                                modifier = Modifier.padding(top = 30.dp)
+                                claim = claim,
+                                modifier = Modifier.padding(top = if (claim) 0.dp else 30.dp)
                             )
                         }
-                        StampProgress(
+                        if (!claim) StampProgress(
                             completed = account?.completedVisits ?: 0,
-                            required = (account?.requiredVisits ?: LoyaltyRepository.DEFAULT_REQUIRED_VISITS).coerceAtLeast(1),
+                            required = required,
                             modifier = Modifier.padding(top = 28.dp)
                         )
                         error?.let {
@@ -151,7 +165,42 @@ internal fun LoyaltyQrContent(
 }
 
 @Composable
-private fun LoyaltyQrCard(token: String, freeCut: Boolean, modifier: Modifier = Modifier) {
+private fun RewardClaimHeader(title: String, required: Int, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val reveal = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { reveal.animateTo(1f, tween(durationMillis = 520)) }
+    Column(
+        modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            Modifier.graphicsLayer {
+                val scale = 0.7f + 0.3f * reveal.value
+                scaleX = scale
+                scaleY = scale
+                alpha = 0.5f + reveal.value / 2f
+            }.size(58.dp).background(colors.primary, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Outlined.CardGiftcard, contentDescription = null, tint = colors.onPrimary)
+        }
+        Text(title, style = MaterialTheme.typography.headlineMedium, color = colors.primary)
+        Text("¡Completaste tus $required sellos!", textAlign = TextAlign.Center)
+        if (required <= 12) {
+            Row(Modifier.widthIn(max = 360.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                repeat(required) {
+                    Box(Modifier.weight(1f).aspectRatio(1f).background(colors.primary, CircleShape), Alignment.Center) {
+                        Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.onPrimary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LoyaltyQrCard(token: String, claim: Boolean, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -164,7 +213,7 @@ private fun LoyaltyQrCard(token: String, freeCut: Boolean, modifier: Modifier = 
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Row(
+            if (!claim) Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -173,7 +222,7 @@ private fun LoyaltyQrCard(token: String, freeCut: Boolean, modifier: Modifier = 
                 GuerreroMonogram()
             }
             Box(
-                Modifier.widthIn(max = 272.dp).fillMaxWidth().aspectRatio(1f),
+                Modifier.widthIn(max = if (claim) 224.dp else 272.dp).fillMaxWidth().aspectRatio(1f),
                 contentAlignment = Alignment.Center
             ) {
                 key(token) {
@@ -196,8 +245,8 @@ private fun LoyaltyQrCard(token: String, freeCut: Boolean, modifier: Modifier = 
                 }
             }
             Text(
-                if (freeCut) "Sirve para sumar sellos o canjear tu corte"
-                else "Sirve para sumar sellos o canjear tu recompensa",
+                if (claim) "Muéstrale este QR al barbero para validar tu premio."
+                else "Muéstrale este QR al barbero para registrar tu visita.",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
                 textAlign = TextAlign.Center
