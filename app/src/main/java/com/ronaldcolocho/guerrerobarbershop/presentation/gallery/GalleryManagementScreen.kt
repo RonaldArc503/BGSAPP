@@ -54,7 +54,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.ronaldcolocho.guerrerobarbershop.data.repository.galleryThumbnailRequest
 import com.ronaldcolocho.guerrerobarbershop.domain.model.GalleryPhoto
-import com.ronaldcolocho.guerrerobarbershop.domain.model.publishableGalleryCategories
 import com.ronaldcolocho.guerrerobarbershop.presentation.common.BarberBackButton
 import com.ronaldcolocho.guerrerobarbershop.presentation.common.BarberScreenTitle
 
@@ -152,7 +151,8 @@ internal fun GalleryManagementContent(
                             photo = photo,
                             selected = photo.id in state.selected,
                             enabled = !state.updating && photo.isPublishedCatalogPhoto,
-                            showCategory = changingCategory
+                            categoryLabel = if (changingCategory) state.categories.firstOrNull { it.id == photo.category }?.name
+                                ?: photo.category else null
                         ) { onSelect(photo.id) }
                     }
                 }
@@ -168,16 +168,14 @@ internal fun GalleryManagementContent(
                 title = { Text("Elige la nueva categoría") },
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
-                        publishableGalleryCategories.forEach { (id, label) ->
-                            if (currentCategory != id) {
+                        state.categories.filter { it.active && it.id != currentCategory }.forEach { category ->
                                 TextButton(
                                     onClick = {
                                         showActionDialog = false
-                                        onApplySelection(id)
+                                        onApplySelection(category.id)
                                     },
                                     modifier = Modifier.fillMaxWidth()
-                                ) { Text(label) }
-                            }
+                                ) { Text(category.name) }
                         }
                     }
                 },
@@ -206,7 +204,7 @@ private fun SelectableGalleryPhoto(
     photo: GalleryPhoto,
     selected: Boolean,
     enabled: Boolean,
-    showCategory: Boolean,
+    categoryLabel: String?,
     onSelect: () -> Unit
 ) {
     val context = LocalContext.current
@@ -228,12 +226,12 @@ private fun SelectableGalleryPhoto(
                 Icon(Icons.Default.Check, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(18.dp))
             }
         }
-        if (showCategory) {
+        if (categoryLabel != null) {
             Column(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(colors.surface.copy(alpha = 0.94f))
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
-                Text(publishableGalleryCategories[photo.category] ?: photo.category, style = MaterialTheme.typography.labelMedium)
+                Text(categoryLabel, style = MaterialTheme.typography.labelMedium)
                 if (!photo.isPublishedCatalogPhoto) {
                     Text("Solo lectura", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                 }

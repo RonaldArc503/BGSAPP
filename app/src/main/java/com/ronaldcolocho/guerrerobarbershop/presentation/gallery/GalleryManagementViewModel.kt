@@ -6,8 +6,9 @@ import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
 import com.ronaldcolocho.guerrerobarbershop.data.repository.GalleryRepository
 import com.ronaldcolocho.guerrerobarbershop.domain.model.GalleryPhoto
+import com.ronaldcolocho.guerrerobarbershop.domain.model.GalleryCategory
 import com.ronaldcolocho.guerrerobarbershop.domain.model.canManageGalleryPhotos
-import com.ronaldcolocho.guerrerobarbershop.domain.model.publishableGalleryCategories
+import com.ronaldcolocho.guerrerobarbershop.domain.model.builtInGalleryCategories
 import com.ronaldcolocho.guerrerobarbershop.domain.usecase.GetCurrentUserUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.IOException
@@ -22,6 +23,7 @@ internal const val CHANGE_GALLERY_CATEGORY_ARG = "changeGalleryCategory"
 
 internal data class GalleryManagementState(
     val photos: List<GalleryPhoto> = emptyList(),
+    val categories: List<GalleryCategory> = builtInGalleryCategories,
     val selected: Set<String> = emptySet(),
     val loading: Boolean = true,
     val updating: Boolean = false,
@@ -69,8 +71,9 @@ internal class GalleryManagementViewModel @Inject constructor(
                     return@launch
                 }
                 val published = gallery.refreshPublishedPhotos()
-                val photos = if (changingCategory) gallery.getPhotos() else published
-                if (isCurrentSession()) mutableState.value = GalleryManagementState(photos = photos, loading = false)
+                val photos = if (changingCategory) gallery.getPhotos(includeHidden = true) else published
+                val categories = gallery.getCategories(forceRefresh = !changingCategory)
+                if (isCurrentSession()) mutableState.value = GalleryManagementState(photos = photos, categories = categories, loading = false)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -97,7 +100,7 @@ internal class GalleryManagementViewModel @Inject constructor(
         val current = mutableState.value
         val uid = sessionUid ?: return
         if (current.updating || current.selected.isEmpty() || !isCurrentSession()) return
-        if (changingCategory != (category != null) || (category != null && category !in publishableGalleryCategories)) return
+        if (changingCategory != (category != null) || (category != null && current.categories.none { it.id == category && it.active })) return
         mutableState.value = current.copy(updating = true, error = null, message = null)
         operation = viewModelScope.launch {
             var firstError: String? = null
@@ -134,7 +137,7 @@ internal class GalleryManagementViewModel @Inject constructor(
                 val message = when {
                     updated == 0 -> null
                     category != null -> {
-                        val destination = publishableGalleryCategories.getValue(category)
+                        val destination = current.categories.first { it.id == category }.name
                         if (updated == 1) "1 foto cambió a $destination." else "$updated fotos cambiaron a $destination."
                     }
                     updated == 1 -> "Se eliminó 1 foto."

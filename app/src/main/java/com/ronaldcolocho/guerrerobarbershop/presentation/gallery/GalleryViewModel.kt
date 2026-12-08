@@ -8,6 +8,8 @@ import com.ronaldcolocho.guerrerobarbershop.data.repository.GalleryRepository
 import com.ronaldcolocho.guerrerobarbershop.data.repository.GalleryImagePreloader
 import com.ronaldcolocho.guerrerobarbershop.data.repository.WallRepository
 import com.ronaldcolocho.guerrerobarbershop.domain.model.GalleryPhoto
+import com.ronaldcolocho.guerrerobarbershop.domain.model.GalleryCategory
+import com.ronaldcolocho.guerrerobarbershop.domain.model.builtInGalleryCategories
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -22,6 +24,7 @@ import javax.inject.Inject
 data class GalleryUiState(
     val loading: Boolean = true,
     val photos: List<GalleryPhoto> = emptyList(),
+    val categories: List<GalleryCategory> = builtInGalleryCategories,
     val error: Boolean = false,
     val wallLoading: Boolean = false,
     val wallHasMore: Boolean = false,
@@ -41,10 +44,11 @@ class GalleryViewModel @Inject constructor(
     val favoriteState: StateFlow<FavoriteCutsState> = favoritesRepository.state
 
     val uiState: StateFlow<GalleryUiState> =
-        combine(galleryRepository.photos, wallRepository.state, isLoading, hasError) { catalog, wall, loading, error ->
+        combine(galleryRepository.photos, galleryRepository.categories, wallRepository.state, isLoading, hasError) { catalog, categories, wall, loading, error ->
             GalleryUiState(
                 loading = loading,
                 photos = wall.photos + catalog.orEmpty(),
+                categories = categories,
                 error = error,
                 wallLoading = wall.loading,
                 wallHasMore = wall.hasMore,

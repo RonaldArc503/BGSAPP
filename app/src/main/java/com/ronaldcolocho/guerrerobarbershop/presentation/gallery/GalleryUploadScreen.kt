@@ -51,7 +51,6 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
-import com.ronaldcolocho.guerrerobarbershop.domain.model.publishableGalleryCategories
 import com.ronaldcolocho.guerrerobarbershop.presentation.common.BarberBackButton
 import com.ronaldcolocho.guerrerobarbershop.presentation.common.BarberScreenTitle
 import com.ronaldcolocho.guerrerobarbershop.presentation.gallery.GalleryUploadPhase.CHECKING_ACCESS
@@ -99,7 +98,7 @@ internal fun GalleryUploadScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item {
-                        UploadCategoryPicker(state.category, editing, viewModel::selectCategory)
+                        UploadCategoryPicker(state.category, state.categories, editing, viewModel::selectCategory)
                         if (editing) {
                             OutlinedButton(
                                 onClick = { pickPhotos.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
@@ -188,19 +187,19 @@ internal fun GalleryUploadScreen(
 }
 
 @Composable
-private fun UploadCategoryPicker(category: String?, enabled: Boolean, onSelect: (String) -> Unit) {
+private fun UploadCategoryPicker(category: String?, categories: Map<String, String>, enabled: Boolean, onSelect: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Column {
         Text("Categoría", style = MaterialTheme.typography.labelLarge)
         OutlinedButton(
-            onClick = { expanded = true }, enabled = enabled, shape = RectangleShape,
+            onClick = { expanded = true }, enabled = enabled && categories.isNotEmpty(), shape = RectangleShape,
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp).heightIn(min = 48.dp)
         ) {
-            Text(publishableGalleryCategories[category] ?: "Elegir categoría", Modifier.weight(1f))
+            Text(categories[category] ?: "Elegir categoría", Modifier.weight(1f))
             Icon(Icons.Default.ArrowDropDown, contentDescription = null)
         }
         DropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
-            publishableGalleryCategories.forEach { (id, label) ->
+            categories.forEach { (id, label) ->
                 DropdownMenuItem(text = { Text(label) }, onClick = { onSelect(id); expanded = false })
             }
         }

@@ -43,14 +43,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.ronaldcolocho.guerrerobarbershop.data.repository.GalleryImagePreloader
 import com.ronaldcolocho.guerrerobarbershop.domain.model.GalleryPhoto
-import com.ronaldcolocho.guerrerobarbershop.domain.model.additionalGalleryCategories
-import com.ronaldcolocho.guerrerobarbershop.domain.model.primaryGalleryCategories
+import com.ronaldcolocho.guerrerobarbershop.domain.model.galleryChoices
 import com.ronaldcolocho.guerrerobarbershop.presentation.common.BarberButton
 import com.ronaldcolocho.guerrerobarbershop.presentation.common.BarberScreenTitle
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-
-private val otherCategories = mapOf("el_muro" to "El Muro") + additionalGalleryCategories
 
 @Composable
 fun GalleryScreen(
@@ -69,13 +66,11 @@ fun GalleryScreen(
     }
     var selectedCategory by rememberSaveable { mutableStateOf(requestedCategory ?: "hombre") }
     var selectedPhoto by remember { mutableStateOf<GalleryPhoto?>(null) }
-    val categories = remember(state.photos) {
-        primaryGalleryCategories + otherCategories + state.photos.map { it.category }.distinct()
-            .filterNot { it in primaryGalleryCategories || it in otherCategories }
-            .associateWith { it.replace('_', ' ').replaceFirstChar { first -> first.uppercase() } }
-    }
-    val visiblePhotos = remember(state.photos, selectedCategory) {
-        state.photos.filter { it.category == selectedCategory }
+    val catalogChoices = remember(state.photos, state.categories) { galleryChoices(state.photos, state.categories) }
+    val category = selectedCategory.takeIf { it == "el_muro" || it in catalogChoices }
+        ?: catalogChoices.keys.firstOrNull() ?: "hombre"
+    val visiblePhotos = remember(state.photos, category) {
+        state.photos.filter { it.category == category }
     }
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
@@ -92,6 +87,7 @@ fun GalleryScreen(
         }
     }
     LaunchedEffect(visiblePhotos) {
+        if (visiblePhotos.none { it.favoriteKey == selectedPhoto?.favoriteKey }) selectedPhoto = null
         snapshotFlow { gridState.firstVisibleItemIndex / 6 * 6 }.collect { start ->
             viewModel.prefetch(visiblePhotos.drop(start).take(GalleryImagePreloader.WINDOW_SIZE))
         }
@@ -99,7 +95,7 @@ fun GalleryScreen(
 
     Column(modifier.fillMaxSize()) {
         BarberScreenTitle("Galería", Modifier.padding(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 12.dp))
-        GalleryCategories(selectedCategory, categories, selectCategory)
+        GalleryCategories(category, catalogChoices + ("el_muro" to "El Muro"), selectCategory)
         HorizontalDivider()
 
         when {
@@ -117,7 +113,7 @@ fun GalleryScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (visiblePhotos.isEmpty() && (selectedCategory != "el_muro" || !state.wallLoading)) {
+                if (visiblePhotos.isEmpty() && (category != "el_muro" || !state.wallLoading)) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         Text(
                             "Aún no hay trabajos publicados en esta categoría.",
@@ -136,7 +132,7 @@ fun GalleryScreen(
                         modifier = Modifier.aspectRatio(0.8f)
                     )
                 }
-                if (selectedCategory == "el_muro") {
+                if (category == "el_muro") {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                             state.wallError?.let { Text(it, color = MaterialTheme.colorScheme.error) }

@@ -2,7 +2,6 @@ package com.ronaldcolocho.guerrerobarbershop.data.repository
 
 import android.content.Context
 import android.net.Uri
-import com.ronaldcolocho.guerrerobarbershop.domain.model.publishableGalleryCategories
 import com.ronaldcolocho.guerrerobarbershop.facefilter.ai.RenderGateway
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -47,8 +46,7 @@ internal class GalleryUploadRepository @Inject constructor(@ApplicationContext p
         GalleryUploadPhoto(key, uri.toString(), file, mimeType)
     }
 
-    suspend fun publish(category: String, photo: GalleryUploadPhoto, uid: String) {
-        val title = publishableGalleryCategories.getValue(category)
+    suspend fun publish(category: String, title: String, photo: GalleryUploadPhoto, uid: String) {
         val path = Uri.Builder().path("api/admin/catalog/photos")
             .appendQueryParameter("category", category)
             .appendQueryParameter("title", title)

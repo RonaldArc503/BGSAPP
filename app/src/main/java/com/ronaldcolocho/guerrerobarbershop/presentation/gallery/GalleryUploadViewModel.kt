@@ -10,7 +10,6 @@ import com.ronaldcolocho.guerrerobarbershop.data.repository.GalleryUploadPhoto
 import com.ronaldcolocho.guerrerobarbershop.data.repository.GalleryUploadRepository
 import com.ronaldcolocho.guerrerobarbershop.data.repository.publishPendingGalleryPhotos
 import com.ronaldcolocho.guerrerobarbershop.domain.model.canManageGalleryPhotos
-import com.ronaldcolocho.guerrerobarbershop.domain.model.publishableGalleryCategories
 import com.ronaldcolocho.guerrerobarbershop.domain.usecase.GetCurrentUserUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
@@ -28,6 +27,7 @@ internal enum class GalleryUploadPhase {
 internal data class GalleryUploadState(
     val phase: GalleryUploadPhase = GalleryUploadPhase.CHECKING_ACCESS,
     val category: String? = null,
+    val categories: Map<String, String> = emptyMap(),
     val photos: List<GalleryUploadPhoto> = emptyList(),
     val message: String? = null
 ) {
@@ -69,8 +69,11 @@ internal class GalleryUploadViewModel @Inject constructor(
         operation = viewModelScope.launch {
             val result = try {
                 val user = getCurrentUser()
-                if (user?.uid == sessionUid && user.canManageGalleryPhotos()) GalleryUploadState(GalleryUploadPhase.EDITING)
-                else GalleryUploadState(GalleryUploadPhase.NO_ACCESS)
+                if (user?.uid == sessionUid && user.canManageGalleryPhotos()) {
+                    val categories = gallery.getCategories(forceRefresh = true).filter { it.active }.associate { it.id to it.name }
+                    GalleryUploadState(GalleryUploadPhase.EDITING, categories = categories,
+                        message = if (categories.isEmpty()) "No hay categorías habilitadas para publicar." else null)
+                } else GalleryUploadState(GalleryUploadPhase.NO_ACCESS)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -82,7 +85,7 @@ internal class GalleryUploadViewModel @Inject constructor(
 
     fun selectCategory(category: String) {
         val current = mutableState.value
-        if (current.phase == GalleryUploadPhase.EDITING && category in publishableGalleryCategories) {
+        if (current.phase == GalleryUploadPhase.EDITING && category in current.categories) {
             mutableState.value = current.copy(category = category)
         }
     }
@@ -133,12 +136,13 @@ internal class GalleryUploadViewModel @Inject constructor(
     fun publish() {
         val current = mutableState.value
         val category = current.category ?: return
+        val title = current.categories[category] ?: return
         val uid = sessionUid ?: return
         if (!isCurrentSession() || current.publishedCount == current.photos.size) return
         if (current.phase != GalleryUploadPhase.EDITING && current.phase != GalleryUploadPhase.RESULTS) return
         mutableState.value = current.copy(phase = GalleryUploadPhase.PUBLISHING, message = null)
         operation = viewModelScope.launch {
-            publishPendingGalleryPhotos(current.photos, publish = { uploader.publish(category, it, uid) }) { uploaded ->
+            publishPendingGalleryPhotos(current.photos, publish = { uploader.publish(category, title, it, uid) }) { uploaded ->
                 val latest = mutableState.value
                 mutableState.value = latest.copy(photos = latest.photos.map { if (it.key == uploaded.key) uploaded else it })
             }

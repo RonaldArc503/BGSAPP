@@ -16,7 +16,7 @@ data class GalleryPhoto(
             // The original upload folder keeps existing favorites valid after a category change.
             val uploadCategory = if (isPublishedCatalogPhoto) {
                 imageUrl.substringAfter("/guerrero/galeria/", "").substringBefore("/")
-                    .takeIf { it in publishableGalleryCategories }
+                    .takeIf(::isGalleryCategoryId)
             } else null
             return "${uploadCategory ?: category}:$id"
         }
