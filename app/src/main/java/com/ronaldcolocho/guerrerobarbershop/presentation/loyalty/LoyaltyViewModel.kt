@@ -9,6 +9,7 @@ import com.google.firebase.firestore.ListenerRegistration
 import com.ronaldcolocho.guerrerobarbershop.data.repository.LoyaltyRepository
 import com.ronaldcolocho.guerrerobarbershop.data.repository.LoyaltyState
 import com.ronaldcolocho.guerrerobarbershop.data.repository.VerifiedScan
+import com.ronaldcolocho.guerrerobarbershop.data.repository.VisitAlreadyRegistered
 import com.ronaldcolocho.guerrerobarbershop.domain.model.LoyaltyClientPreview
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -133,13 +134,28 @@ class LoyaltyViewModel @Inject constructor(
         _staff.value = _staff.value.copy(loadingClient = true, client = null, completed = null, rewardRedeemed = false, error = null, scannedToken = token)
         repository.lookup(token).fold({ _staff.value = _staff.value.copy(loadingClient = false, client = it) }, { _staff.value = _staff.value.copy(loadingClient = false, error = it.message) })
     } }
-    fun confirm(serviceId: String) { if (_staff.value.loadingClient) return
+    fun confirm(serviceId: String) {
+        if (_staff.value.loadingClient) return
         staffJob = viewModelScope.launch {
-        if (_staff.value.loadingClient || !_staff.value.canRegister || _staff.value.client?.availableRewards?.isNotEmpty() == true) return@launch
-        val token = _staff.value.scannedToken ?: return@launch
-        _staff.value = _staff.value.copy(loadingClient = true, error = null)
-        repository.registerVisit(token, serviceId).fold({ _staff.value = _staff.value.copy(loadingClient = false, completed = it, client = null) }, { _staff.value = _staff.value.copy(loadingClient = false, error = it.message) })
-    } }
+            if (_staff.value.loadingClient || !_staff.value.canRegister) return@launch
+            val client = _staff.value.client ?: return@launch
+            if (client.availableRewards.isNotEmpty() || client.alreadyRegisteredToday) return@launch
+            val token = _staff.value.scannedToken ?: return@launch
+            _staff.value = _staff.value.copy(loadingClient = true, error = null)
+            repository.registerVisit(token, serviceId).onSuccess {
+                _staff.value = _staff.value.copy(loadingClient = false, completed = it, client = null)
+            }.onFailure { error ->
+                if (error is VisitAlreadyRegistered) {
+                    _staff.value = _staff.value.copy(
+                        loadingClient = false,
+                        client = client.copy(alreadyRegisteredToday = true, lastVisitMillis = error.lastVisitMillis)
+                    )
+                } else {
+                    _staff.value = _staff.value.copy(loadingClient = false, error = error.message)
+                }
+            }
+        }
+    }
     fun redeem(rewardId: String) { if (_staff.value.loadingClient) return
         staffJob = viewModelScope.launch {
             if (_staff.value.loadingClient || !_staff.value.canRegister) return@launch

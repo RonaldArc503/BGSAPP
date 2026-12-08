@@ -20,8 +20,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.CancellationException
 import java.security.SecureRandom
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Base64
-import java.util.Calendar
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -40,11 +41,14 @@ data class LoyaltyState(
 data class VerifiedScan(
     val id: String,
     val clientName: String,
-    val serviceName: String,
+    val serviceName: String?,
+    val redeemed: Boolean,
     val createdAt: Long?
 )
 
 data class VerifiedScanPage(val scans: List<VerifiedScan>, val next: DocumentSnapshot?)
+
+internal class VisitAlreadyRegistered(val lastVisitMillis: Long) : IllegalStateException("Visita ya registrada hoy.")
 
 /** Client reads are live; staff mutations are Firestore transactions guarded by Security Rules. */
 @Singleton
@@ -175,7 +179,7 @@ class LoyaltyRepository @Inject constructor(
         check(auth.currentUser?.uid == uid) { "La sesión cambió." }
         var query = firestore.collectionGroup("transactions")
             .whereEqualTo("barberId", uid)
-            .whereEqualTo("type", "EARN")
+            .whereIn("type", listOf("EARN", "REWARD_REDEEMED"))
             .whereEqualTo("source", "QR_SCAN")
             .orderBy("createdAt", Query.Direction.DESCENDING)
         if (after != null) query = query.startAfter(after)
@@ -188,7 +192,8 @@ class LoyaltyRepository @Inject constructor(
                 VerifiedScan(
                     snapshot.reference.path,
                     snapshot.getString("clientName")?.takeIf { it.isNotBlank() } ?: "Cliente",
-                    snapshot.getString("serviceName")?.takeIf { it.isNotBlank() } ?: "Servicio",
+                    snapshot.getString("serviceName")?.takeIf { it.isNotBlank() },
+                    snapshot.getString("type") == "REWARD_REDEEMED",
                     snapshot.getTimestamp("createdAt")?.toDate()?.time
                 )
             },
@@ -203,10 +208,9 @@ class LoyaltyRepository @Inject constructor(
             val accountDoc = lookup.documents.firstOrNull() ?: return Result.failure(Exception("No encontramos un cliente para este QR."))
             val accountRef = accountDoc.reference
 
-            // Pre-check for same day / 24 hour scan limit
             val lastVisitMillis = accountDoc.getTimestamp("lastVisitAt")?.toDate()?.time
-            if (isRegisteredToday(lastVisitMillis)) {
-                return Result.failure(Exception("Este cliente ya registró su servicio el día de hoy. Solo se permite 1 escaneo al día."))
+            if (lastVisitMillis != null && isRegisteredToday(lastVisitMillis)) {
+                return Result.failure(VisitAlreadyRegistered(lastVisitMillis))
             }
 
             val transactionId = "earn_${UUID.randomUUID()}"
@@ -223,8 +227,8 @@ class LoyaltyRepository @Inject constructor(
                 }
 
                 val txLastVisitMillis = account.getTimestamp("lastVisitAt")?.toDate()?.time
-                if (isRegisteredToday(txLastVisitMillis)) {
-                    throw IllegalStateException("Este cliente ya registró su servicio el día de hoy. Solo se permite 1 escaneo al día.")
+                if (txLastVisitMillis != null && isRegisteredToday(txLastVisitMillis)) {
+                    throw VisitAlreadyRegistered(txLastVisitMillis)
                 }
 
                 val required = (program.getLong("requiredVisits") ?: account.getLong("requiredVisits") ?: DEFAULT_REQUIRED_VISITS).toInt()
@@ -337,10 +341,12 @@ class LoyaltyRepository @Inject constructor(
             Result.success(result)
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (e: Exception) {
+            val duplicate = (e as? VisitAlreadyRegistered) ?: (e.cause as? VisitAlreadyRegistered)
+            if (duplicate != null) return Result.failure(duplicate)
             val raw = e.message.orEmpty()
             val friendlyMessage = when {
                 raw.contains("PERMISSION_DENIED", ignoreCase = true) ->
-                    "No se pudo registrar la visita. Verifica el rol, el servicio y que hayan transcurrido 24 horas desde la visita anterior."
+                    "No se pudo registrar la visita. Vuelve a escanear el QR para comprobar si ya se registró hoy."
                 else -> e.message ?: "No se pudo registrar la visita."
             }
             Result.failure(Exception(friendlyMessage))
@@ -534,17 +540,14 @@ class LoyaltyRepository @Inject constructor(
     companion object {
         const val DEFAULT_REQUIRED_VISITS = 7
         const val DEFAULT_REWARD_PERCENT = 100
+        const val TIME_ZONE = "America/El_Salvador"
+        private val loyaltyZone = ZoneId.of(TIME_ZONE)
 
-        fun isRegisteredToday(lastVisitMillis: Long?): Boolean {
+        fun isRegisteredToday(lastVisitMillis: Long?, now: Long = System.currentTimeMillis()): Boolean {
             if (lastVisitMillis == null) return false
-            val now = System.currentTimeMillis()
-            // Strictly enforce within 24h as per firestore.rules
-            if (now - lastVisitMillis < 24 * 60 * 60 * 1000L) return true
-            // Also check calendar day
-            val calNow = Calendar.getInstance()
-            val calVisit = Calendar.getInstance().apply { timeInMillis = lastVisitMillis }
-            return calNow.get(Calendar.YEAR) == calVisit.get(Calendar.YEAR) &&
-                   calNow.get(Calendar.DAY_OF_YEAR) == calVisit.get(Calendar.DAY_OF_YEAR)
+            val day = Instant.ofEpochMilli(now).atZone(loyaltyZone).toLocalDate()
+            val visit = Instant.ofEpochMilli(lastVisitMillis).atZone(loyaltyZone).toLocalDate()
+            return visit >= day
         }
     }
 }

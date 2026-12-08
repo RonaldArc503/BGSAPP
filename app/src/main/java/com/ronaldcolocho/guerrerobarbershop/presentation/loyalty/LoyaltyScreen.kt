@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -27,6 +25,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.outlined.CardGiftcard
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -38,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -87,7 +88,7 @@ fun LoyaltyScreen(
     val colors = MaterialTheme.colorScheme
     val scanDate = remember {
         DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, Locale.forLanguageTag("es-SV"))
-            .apply { timeZone = TimeZone.getTimeZone("America/El_Salvador") }
+            .apply { timeZone = TimeZone.getTimeZone(LoyaltyRepository.TIME_ZONE) }
     }
 
     LaunchedEffect(staff.canShowQr, state.loading, state.qrToken) {
@@ -192,7 +193,9 @@ fun LoyaltyScreen(
                 items(scans.entries, key = { it.id }) { scan ->
                     Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(scan.clientName, style = MaterialTheme.typography.titleSmall)
-                        Text(scan.serviceName, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                        if (scan.redeemed) Text("Canje de premio", style = MaterialTheme.typography.labelLarge, color = colors.primary)
+                        val service = scan.serviceName ?: "Servicio sin nombre".takeUnless { scan.redeemed }
+                        if (service != null) Text(service, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                         scan.createdAt?.let {
                             Text(scanDate.format(Date(it)), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                         }
@@ -208,7 +211,7 @@ fun LoyaltyScreen(
                                 OutlinedButton(onClick = viewModel::retryVerifiedScans) { Text("Reintentar") }
                             }
                             scans.hasMore -> OutlinedButton(onClick = { viewModel.loadVerifiedScans(reset = false) }) { Text("Cargar más") }
-                            else -> Text("Aún no has registrado visitas por QR.", color = colors.onSurfaceVariant)
+                            else -> Text("Aún no has registrado visitas ni canjes por QR.", color = colors.onSurfaceVariant)
                         }
                     }
                 }
@@ -341,6 +344,46 @@ private fun LoyaltyRewardTicket(
         Button(onClick = onAction, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp)) {
             Text(action)
         }
+    }
+}
+
+@Composable
+private fun DuplicateLoyaltyVisit(clientName: String, lastVisitMillis: Long?) {
+    val colors = MaterialTheme.colorScheme
+    var acknowledged by remember(clientName, lastVisitMillis) { mutableStateOf(false) }
+    val lastVisitTime = remember(lastVisitMillis) {
+        lastVisitMillis?.let {
+            DateFormat.getTimeInstance(DateFormat.SHORT, Locale.forLanguageTag("es-SV"))
+                .apply { timeZone = TimeZone.getTimeZone(LoyaltyRepository.TIME_ZONE) }.format(Date(it))
+        }
+    }
+    Surface(
+        color = colors.primary.copy(alpha = 0.13f),
+        border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.65f)),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            Modifier.padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Outlined.WarningAmber, contentDescription = null, tint = colors.primary)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Visita ya registrada hoy", style = MaterialTheme.typography.titleSmall)
+                Text("Podrá sumar otro sello mañana.", style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+    if (!acknowledged) {
+        val time = lastVisitTime?.let { " a las $it" }.orEmpty()
+        AlertDialog(
+            onDismissRequest = { acknowledged = true },
+            icon = { Icon(Icons.Outlined.WarningAmber, contentDescription = null, tint = colors.primary) },
+            title = { Text("Visita ya registrada hoy") },
+            text = { Text("$clientName ya sumó un sello$time. Podrá sumar otro a partir de la medianoche de El Salvador.") },
+            confirmButton = { TextButton(onClick = { acknowledged = true }) { Text("Entendido") } }
+        )
     }
 }
 
@@ -507,73 +550,43 @@ fun LoyaltyRegisterScreen(
                         return@Column
                     }
 
+                    if (client.alreadyRegisteredToday) {
+                        DuplicateLoyaltyVisit(client.name, client.lastVisitMillis)
+                        OutlinedButton(onClick = viewModel::scanAnother) { Text("Escanear otro QR") }
+                        return@Column
+                    }
+
                     val servicesViewModel: ServicesViewModel = hiltViewModel()
                     val catalog by servicesViewModel.uiState.collectAsStateWithLifecycle()
                     var selectedService by remember(client.clientId) { mutableStateOf<String?>(null) }
 
-                    // VALIDATION FEEDBACK: If already registered today
-                    if (client.alreadyRegisteredToday) {
-                        Surface(
-                            color = Color(0xFF332005),
-                            shape = RoundedCornerShape(16.dp),
-                            border = BorderStroke(1.5.dp, Color(0xFFFFB300)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("⚠️", fontSize = 28.sp)
-                                Spacer(Modifier.width(12.dp))
-                                Column {
-                                    Text(
-                                        text = "Servicio ya registrado hoy",
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFFFFC107),
-                                        fontSize = 15.sp
-                                    )
-                                    val formattedTime = client.lastVisitMillis?.let {
-                                        DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it))
-                                    } ?: "hoy"
-                                    Text(
-                                        text = "Este cliente ya registró su visita el día de hoy ($formattedTime). Solo se permite escanear y registrar 1 servicio al día.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = PureWhite
-                                    )
-                                }
-                            }
+                    when {
+                        catalog.isLoading -> Text("Cargando servicios…", color = BronzeLight)
+                        catalog.services.isEmpty() -> {
+                            val error = catalog.errorMessage
+                            Text(
+                                text = error ?: "No hay servicios activos para registrar la visita.",
+                                color = if (error == null) BronzeLight else MaterialTheme.colorScheme.error
+                            )
+                            OutlinedButton(onClick = servicesViewModel::loadServices) { Text("Reintentar") }
                         }
-                    }
-
-                    if (!client.alreadyRegisteredToday) {
-                        when {
-                            catalog.isLoading -> Text("Cargando servicios…", color = BronzeLight)
-                            catalog.services.isEmpty() -> {
-                                val error = catalog.errorMessage
-                                Text(
-                                    text = error ?: "No hay servicios activos para registrar la visita.",
-                                    color = if (error == null) BronzeLight else MaterialTheme.colorScheme.error
-                                )
-                                OutlinedButton(onClick = servicesViewModel::loadServices) { Text("Reintentar") }
-                            }
-                            else -> {
-                                Text("Selecciona el servicio de hoy (+1 sello):", fontWeight = FontWeight.Bold, color = PureWhite)
-                                catalog.services.forEach { service ->
-                                    val isSelected = selectedService == service.id
-                                    OutlinedButton(
-                                        onClick = { selectedService = service.id },
-                                        enabled = !state.loadingClient,
-                                        colors = if (isSelected) ButtonDefaults.outlinedButtonColors(containerColor = BronzeAccent.copy(alpha = 0.2f)) else ButtonDefaults.outlinedButtonColors(),
-                                        border = BorderStroke(if (isSelected) 2.dp else 1.dp, if (isSelected) BronzeAccent else SteelPetrol),
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            text = (if (isSelected) "✓ " else "") + service.name,
-                                            color = if (isSelected) BronzeLight else PureWhite,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                        )
-                                    }
+                        else -> {
+                            Text("Selecciona el servicio de hoy (+1 sello):", fontWeight = FontWeight.Bold, color = PureWhite)
+                            catalog.services.forEach { service ->
+                                val isSelected = selectedService == service.id
+                                OutlinedButton(
+                                    onClick = { selectedService = service.id },
+                                    enabled = !state.loadingClient,
+                                    colors = if (isSelected) ButtonDefaults.outlinedButtonColors(containerColor = BronzeAccent.copy(alpha = 0.2f)) else ButtonDefaults.outlinedButtonColors(),
+                                    border = BorderStroke(if (isSelected) 2.dp else 1.dp, if (isSelected) BronzeAccent else SteelPetrol),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = (if (isSelected) "✓ " else "") + service.name,
+                                        color = if (isSelected) BronzeLight else PureWhite,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                    )
                                 }
                             }
                         }
@@ -582,8 +595,7 @@ fun LoyaltyRegisterScreen(
                     state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
                     val serviceToConfirm = catalog.services.find { it.id == selectedService }?.id
-                    val canConfirm = serviceToConfirm != null && !catalog.isLoading &&
-                        !state.loadingClient && !client.alreadyRegisteredToday
+                    val canConfirm = serviceToConfirm != null && !catalog.isLoading && !state.loadingClient
                     Button(
                         onClick = { serviceToConfirm?.let(viewModel::confirm) },
                         enabled = canConfirm,
@@ -597,11 +609,7 @@ fun LoyaltyRegisterScreen(
                         modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)
                     ) {
                         Text(
-                            text = when {
-                                client.alreadyRegisteredToday -> "Servicio ya registrado hoy (Límite: 1 por día)"
-                                state.loadingClient -> "Registrando visita…"
-                                else -> "Confirmar +1 Sello de Visita"
-                            },
+                            text = if (state.loadingClient) "Registrando visita…" else "Confirmar +1 Sello de Visita",
                             fontWeight = FontWeight.Bold
                         )
                     }
